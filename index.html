@@ -46,6 +46,7 @@
   .amount.income{ color:var(--green); }
   .amount.expense{ color:var(--red); }
   .del-btn{ background:none; border:none; color:#d6d3d1; cursor:pointer; font-size:15px; }
+  .settle-btn{ color:var(--green); font-weight:700; }
   .empty{ text-align:center; color:var(--ink-2); font-size:14px; margin-top:60px; line-height:1.6; }
 
   select.month-select{ width:100%; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card); font-size:14px; margin-bottom:16px; }
@@ -484,11 +485,15 @@
             txs.forEach(function(t){
               var d = new Date(t.date + 'T00:00:00');
               var dateStr = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
+              var settledStr = t.settledAt ? new Date(t.settledAt + 'T00:00:00').toLocaleDateString('fr-FR', { day:'2-digit', month:'short' }) : '';
               html += '<div class="row">';
               html += '  <div><div class="row-note">' + (t.type==='received'?receivedLabel:'Dû') + (t.note? ' · ' + esc(t.note) : '') + '</div>';
-              html += '  <div class="row-meta">' + dateStr + '</div></div>';
+              html += '  <div class="row-meta">' + dateStr + (settledStr ? ' · ✓ Réglé le ' + settledStr : '') + '</div></div>';
               html += '  <div class="row-right">';
               html += '    <span class="amount ' + (t.type==='received'?'income':'owed') + '">' + fmt(t.amount) + '</span>';
+              if(t.type==='owed' && !t.settledAt){
+                html += '    <button class="del-btn settle-btn" data-settle-biztx="' + t.id + '" title="Marquer comme payé">✓</button>';
+              }
               html += '    <button class="del-btn" data-del-biztx="' + t.id + '">🗑</button>';
               html += '  </div></div>';
             });
@@ -774,6 +779,21 @@
         savePartners(); saveBizTx();
         state.bizView = 'detail'; state.selectedPartnerId = null;
         render();
+      };
+    });
+    document.querySelectorAll('[data-settle-biztx]').forEach(function(b){
+      b.onclick = function(){
+        var id = b.getAttribute('data-settle-biztx');
+        var original = state.bizTx.find(function(t){ return t.id === id; });
+        if(!original || original.settledAt) return;
+        var today = new Date().toISOString().slice(0,10);
+        original.settledAt = today;
+        state.bizTx.unshift({
+          id: uid(), partnerId: original.partnerId, type: 'received',
+          amount: original.amount, date: today,
+          note: original.note ? 'Règlement : ' + original.note : 'Règlement'
+        });
+        saveBizTx(); render();
       };
     });
     document.querySelectorAll('[data-del-biztx]').forEach(function(b){
