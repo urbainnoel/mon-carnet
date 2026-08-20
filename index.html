@@ -118,7 +118,8 @@
   ];
   var INCOME_CATS = ['Salaire','Vente','Remboursement','Autres'];
   var PARTNER_TYPES = [
-    ['fournisseur','Fournisseur'], ['client','Client'], ['pret','Prêt d\'argent']
+    ['client','Client'], ['fournisseur','Fournisseur'],
+    ['preteur','Prêteur'], ['emprunteur','Emprunteur']
   ];
 
   var state = {
@@ -185,6 +186,9 @@
     var f = PARTNER_TYPES.find(function(t){ return t[0] === type; });
     return f ? f[1] : 'Autre';
   }
+  function partnerDirection(type){
+    return (type === 'fournisseur' || type === 'preteur') ? 'we_owe' : 'they_owe';
+  }
   function partnerTotals(partnerId){
     var received = 0, owed = 0;
     state.bizTx.forEach(function(t){
@@ -205,7 +209,12 @@
     return state.bizTx.filter(function(t){ return t.partnerId === partnerId; })
       .sort(function(a,b){ return b.date.localeCompare(a.date); });
   }
-  function soldeLabel(net){
+  function soldeLabel(net, direction){
+    if(direction === 'we_owe'){
+      if(net > 0) return 'Vous devez encore ' + fmt(net) + ' ' + esc(state.currency);
+      if(net < 0) return 'Vous avez trop payé : ' + fmt(Math.abs(net)) + ' ' + esc(state.currency);
+      return 'Solde équilibré';
+    }
     if(net > 0) return 'Le partenaire doit encore ' + fmt(net) + ' ' + esc(state.currency);
     if(net < 0) return 'Trop perçu : ' + fmt(Math.abs(net)) + ' ' + esc(state.currency);
     return 'Solde équilibré';
@@ -313,14 +322,17 @@
         if(partner){
           var pBiz = state.businesses.find(function(b){ return b.id === partner.businessId; });
           var pt = partnerTotals(partner.id);
+          var pDir = partnerDirection(partner.type);
+          var receivedLabel = pDir === 'we_owe' ? 'Payé' : 'Reçu';
+          var owedLabel = pDir === 'we_owe' ? 'Reste à payer' : 'Dû';
           html += '<div class="biz-header"><button class="back-btn" id="btn-back-partner">←</button>';
           html += '  <div style="flex:1"><div class="biz-title">' + esc(partner.name) + '</div><div class="biz-sub">' + esc(partnerTypeLabel(partner.type)) + ' · ' + esc(pBiz?pBiz.name:'') + '</div></div>';
           html += '  <button class="del-btn" data-del-partner="' + partner.id + '">🗑</button></div>';
           html += '<div class="stat-grid">';
-          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--green)">↑ Reçu</div><div class="stat-value">' + fmt(pt.received) + ' ' + esc(state.currency) + '</div></div>';
-          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--gold)">↓ Dû</div><div class="stat-value">' + fmt(pt.owed) + ' ' + esc(state.currency) + '</div></div>';
+          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--green)">↑ ' + receivedLabel + '</div><div class="stat-value">' + fmt(pt.received) + ' ' + esc(state.currency) + '</div></div>';
+          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--gold)">↓ ' + owedLabel + '</div><div class="stat-value">' + fmt(pt.owed) + ' ' + esc(state.currency) + '</div></div>';
           html += '</div>';
-          html += '<div class="solde-card ' + (pt.net>0?'neg':(pt.net<0?'pos':'')) + '">' + soldeLabel(pt.net) + '</div>';
+          html += '<div class="solde-card ' + (pt.net>0?'neg':(pt.net<0?'pos':'')) + '">' + soldeLabel(pt.net, pDir) + '</div>';
           var txs = partnerTxList(partner.id);
           if(txs.length === 0){
             html += '<div class="empty">Aucun mouvement pour l\'instant.<br>Touche + pour en ajouter un.</div>';
@@ -330,7 +342,7 @@
               var d = new Date(t.date + 'T00:00:00');
               var dateStr = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
               html += '<div class="row">';
-              html += '  <div><div class="row-note">' + (t.type==='received'?'Reçu':'Dû') + (t.note? ' · ' + esc(t.note) : '') + '</div>';
+              html += '  <div><div class="row-note">' + (t.type==='received'?receivedLabel:'Dû') + (t.note? ' · ' + esc(t.note) : '') + '</div>';
               html += '  <div class="row-meta">' + dateStr + '</div></div>';
               html += '  <div class="row-right">';
               html += '    <span class="amount ' + (t.type==='received'?'income':'owed') + '">' + fmt(t.amount) + '</span>';
@@ -451,11 +463,14 @@
     }
 
     if(state.showAddBizTx){
+      var txPartner = state.partners.find(function(p){ return p.id === state.selectedPartnerId; });
+      var txDir = partnerDirection(txPartner ? txPartner.type : null);
+      var txReceivedLabel = txDir === 'we_owe' ? 'Payé' : 'Reçu';
       html += '<div class="overlay" id="overlay-add-biztx">';
       html += '  <div class="sheet">';
       html += '    <div class="sheet-head"><span class="sheet-title">Nouveau mouvement</span><button class="close-btn" id="btn-close-add-biztx">✕</button></div>';
       html += '    <div class="type-toggle">';
-      html += '      <button class="type-btn ' + (state.bizFormType==='received'?'income-active':'') + '" data-biztype="received">Reçu</button>';
+      html += '      <button class="type-btn ' + (state.bizFormType==='received'?'income-active':'') + '" data-biztype="received">' + txReceivedLabel + '</button>';
       html += '      <button class="type-btn ' + (state.bizFormType==='owed'?'owed-active':'') + '" data-biztype="owed">Dû</button>';
       html += '    </div>';
       html += '    <label class="field-label">Montant</label>';
