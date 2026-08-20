@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Chaque "carnet" est identifié par un code long et aléatoire généré
+    // par l'app (jamais par l'utilisateur). Il n'y a pas de compte/mot de
+    // passe : la sécurité repose sur le fait que ce code n'est connu que
+    // des appareils qui l'ont reçu.
+    match /carnets/{code} {
+      allow read, write: if code.size() >= 20;
+    }
+  }
+}

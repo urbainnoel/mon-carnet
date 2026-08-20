@@ -99,6 +99,12 @@
   .solde-card{ background:var(--card); border-radius:16px; padding:14px 16px; box-shadow:0 1px 3px rgba(0,0,0,.05); font-size:14px; font-weight:600; margin-bottom:16px; text-align:center; }
   .solde-card.pos{ color:var(--green); }
   .solde-card.neg{ color:var(--red); }
+
+  .sync-box{ background:#f5f2e9; border-radius:14px; padding:14px; margin-top:8px; }
+  .sync-status{ font-size:13px; font-weight:600; margin-bottom:10px; }
+  .sync-code-label{ font-size:12px; color:var(--ink-2); margin-bottom:4px; }
+  .sync-code{ font-family:"Courier New", monospace; font-size:15px; font-weight:700; word-break:break-all; background:var(--card); border-radius:10px; padding:10px 12px; }
+  .sync-hint{ font-size:12px; color:var(--ink-2); line-height:1.5; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -110,6 +116,11 @@
   var BIZ_KEY = 'khata_businesses_v1';
   var PARTNER_KEY = 'khata_partners_v1';
   var BIZTX_KEY = 'khata_biz_tx_v1';
+  var SYNC_CODE_KEY = 'khata_sync_code_v1';
+  var SYNC_META_KEY = 'khata_sync_updated_at_v1';
+
+  var FIREBASE_PROJECT_ID = 'mon-carnet-sync';
+  var FIREBASE_API_KEY = 'AIzaSyDkSiqIIV1LgkoE5EaeP9CYmQdXvcaBoyk';
 
   var EXPENSE_CATS = [
     ['Alimentation','#b45309'], ['Transport','#0f766e'], ['Logement','#7c3aed'],
@@ -142,16 +153,148 @@
     showAddPartner: false,
     showAddBizTx: false,
     bizFormType: 'received',
-    formPartnerType: PARTNER_TYPES[0][0]
+    formPartnerType: PARTNER_TYPES[0][0],
+
+    syncCode: localStorage.getItem(SYNC_CODE_KEY) || '',
+    syncUpdatedAt: parseInt(localStorage.getItem(SYNC_META_KEY) || '0', 10),
+    syncStatus: 'idle',
+    showSyncJoin: false
   };
 
+  function markChanged(){
+    state.syncUpdatedAt = Date.now();
+    localStorage.setItem(SYNC_META_KEY, String(state.syncUpdatedAt));
+    schedulePush();
+  }
   function save(){
     localStorage.setItem(TX_KEY, JSON.stringify(state.transactions));
+    markChanged();
   }
-  function saveBiz(){ localStorage.setItem(BIZ_KEY, JSON.stringify(state.businesses)); }
-  function savePartners(){ localStorage.setItem(PARTNER_KEY, JSON.stringify(state.partners)); }
-  function saveBizTx(){ localStorage.setItem(BIZTX_KEY, JSON.stringify(state.bizTx)); }
+  function saveBiz(){ localStorage.setItem(BIZ_KEY, JSON.stringify(state.businesses)); markChanged(); }
+  function savePartners(){ localStorage.setItem(PARTNER_KEY, JSON.stringify(state.partners)); markChanged(); }
+  function saveBizTx(){ localStorage.setItem(BIZTX_KEY, JSON.stringify(state.bizTx)); markChanged(); }
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+  // ---- Synchronisation entre appareils (Firestore) ----
+  function genSyncCode(){
+    var chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    var arr = new Uint8Array(24);
+    crypto.getRandomValues(arr);
+    var out = '';
+    for(var i=0;i<arr.length;i++){ out += chars[arr[i] % chars.length]; }
+    return out;
+  }
+  function firestoreDocUrl(code){
+    return 'https://firestore.googleapis.com/v1/projects/' + FIREBASE_PROJECT_ID +
+      '/databases/(default)/documents/carnets/' + encodeURIComponent(code) + '?key=' + FIREBASE_API_KEY;
+  }
+  function toFirestoreValue(v){
+    if(v === null || v === undefined) return { nullValue: null };
+    if(typeof v === 'string') return { stringValue: v };
+    if(typeof v === 'boolean') return { booleanValue: v };
+    if(typeof v === 'number') return { doubleValue: v };
+    if(Array.isArray(v)) return { arrayValue: { values: v.map(toFirestoreValue) } };
+    var fields = {};
+    Object.keys(v).forEach(function(k){ fields[k] = toFirestoreValue(v[k]); });
+    return { mapValue: { fields: fields } };
+  }
+  function fromFirestoreValue(v){
+    if(!v) return null;
+    if('stringValue' in v) return v.stringValue;
+    if('booleanValue' in v) return v.booleanValue;
+    if('integerValue' in v) return parseInt(v.integerValue, 10);
+    if('doubleValue' in v) return v.doubleValue;
+    if('arrayValue' in v) return (v.arrayValue.values || []).map(fromFirestoreValue);
+    if('mapValue' in v){
+      var obj = {};
+      var fields = v.mapValue.fields || {};
+      Object.keys(fields).forEach(function(k){ obj[k] = fromFirestoreValue(fields[k]); });
+      return obj;
+    }
+    return null;
+  }
+  function buildSyncPayload(){
+    return {
+      transactions: state.transactions,
+      currency: state.currency,
+      businesses: state.businesses,
+      partners: state.partners,
+      bizTx: state.bizTx,
+      updatedAt: state.syncUpdatedAt
+    };
+  }
+  function applySyncPayload(remote){
+    state.transactions = remote.transactions || [];
+    state.currency = remote.currency || state.currency;
+    state.businesses = remote.businesses || [];
+    state.partners = remote.partners || [];
+    state.bizTx = remote.bizTx || [];
+    localStorage.setItem(TX_KEY, JSON.stringify(state.transactions));
+    localStorage.setItem(CUR_KEY, state.currency);
+    localStorage.setItem(BIZ_KEY, JSON.stringify(state.businesses));
+    localStorage.setItem(PARTNER_KEY, JSON.stringify(state.partners));
+    localStorage.setItem(BIZTX_KEY, JSON.stringify(state.bizTx));
+    state.syncUpdatedAt = remote.updatedAt || Date.now();
+    localStorage.setItem(SYNC_META_KEY, String(state.syncUpdatedAt));
+  }
+  function anySheetOpen(){
+    return state.showAdd || state.showAddBusiness || state.showAddPartner || state.showAddBizTx || state.showSettings;
+  }
+  var pushTimer = null;
+  function schedulePush(){
+    if(!state.syncCode) return;
+    if(pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(syncPush, 1500);
+  }
+  function syncPush(){
+    if(!state.syncCode) return;
+    var payload = buildSyncPayload();
+    var fields = {};
+    Object.keys(payload).forEach(function(k){ fields[k] = toFirestoreValue(payload[k]); });
+    state.syncStatus = 'syncing';
+    fetch(firestoreDocUrl(state.syncCode), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: fields })
+    }).then(function(r){
+      state.syncStatus = r.ok ? 'idle' : 'error';
+      if(!anySheetOpen()) render();
+    }).catch(function(){ state.syncStatus = 'error'; if(!anySheetOpen()) render(); });
+  }
+  function syncPull(force){
+    if(!state.syncCode) return;
+    fetch(firestoreDocUrl(state.syncCode)).then(function(r){
+      if(r.status === 404) return null;
+      if(!r.ok) throw new Error('pull failed');
+      return r.json();
+    }).then(function(doc){
+      if(!doc || !doc.fields) return;
+      var remote = fromFirestoreValue({ mapValue: { fields: doc.fields } });
+      if(!remote || !remote.updatedAt) return;
+      if(force || remote.updatedAt > state.syncUpdatedAt){
+        applySyncPayload(remote);
+        if(!anySheetOpen()) render();
+      }
+    }).catch(function(){ /* hors-ligne : on réessaiera plus tard */ });
+  }
+  function syncGenerate(){
+    var code = genSyncCode();
+    state.syncCode = code;
+    localStorage.setItem(SYNC_CODE_KEY, code);
+    markChanged();
+    syncPush();
+  }
+  function syncJoin(code){
+    code = (code || '').trim();
+    if(!code) return;
+    state.syncCode = code;
+    localStorage.setItem(SYNC_CODE_KEY, code);
+    syncPull(true);
+  }
+  function syncDisable(){
+    state.syncCode = '';
+    localStorage.removeItem(SYNC_CODE_KEY);
+  }
   function fmt(n){ return new Intl.NumberFormat('fr-FR').format(Math.round(n)); }
   function monthLabel(key){
     var d = new Date(key + '-01T00:00:00');
@@ -491,6 +634,29 @@
       html += '    <label class="field-label">Symbole de devise</label>';
       html += '    <input class="text-input" id="f-currency" maxlength="5" value="' + esc(state.currency) + '">';
       html += '    <button class="save-btn" id="btn-save-settings">Enregistrer</button>';
+
+      html += '    <label class="field-label" style="margin-top:22px">Synchronisation entre appareils</label>';
+      if(state.syncCode){
+        html += '    <div class="sync-box">';
+        html += '      <div class="sync-status">' + (state.syncStatus==='syncing' ? '⏳ Synchro en cours…' : state.syncStatus==='error' ? '⚠ Hors-ligne, en attente de connexion' : '✓ Synchronisation active') + '</div>';
+        html += '      <div class="sync-code-label">Code de cet appareil</div>';
+        html += '      <div class="sync-code">' + esc(state.syncCode) + '</div>';
+        html += '      <div class="sync-hint">Entre ce même code sur ton autre appareil (Réglages → Synchronisation) pour les relier.</div>';
+        html += '      <button class="save-btn" id="btn-sync-disable" style="background:var(--red);margin-top:12px">Désactiver la synchronisation</button>';
+        html += '    </div>';
+      } else {
+        html += '    <div class="sync-box">';
+        html += '      <div class="sync-hint">Relie tes appareils pour qu\'ils partagent automatiquement les mêmes données.</div>';
+        html += '      <button class="save-btn" id="btn-sync-generate" style="margin-top:10px">Activer sur cet appareil (créer un code)</button>';
+        if(!state.showSyncJoin){
+          html += '      <button class="save-btn" id="btn-sync-show-join" style="background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:10px">J\'ai déjà un code</button>';
+        } else {
+          html += '      <label class="field-label" style="margin-top:14px">Code reçu de ton autre appareil</label>';
+          html += '      <input class="text-input" id="f-sync-join" placeholder="Colle le code ici">';
+          html += '      <button class="save-btn" id="btn-sync-join" style="margin-top:4px">Relier cet appareil</button>';
+        }
+        html += '    </div>';
+      }
       html += '  </div>';
       html += '</div>';
     }
@@ -682,12 +848,33 @@
       var v = byId('f-currency').value.trim() || '€';
       state.currency = v;
       localStorage.setItem(CUR_KEY, v);
+      markChanged();
       state.showSettings = false;
+      render();
+    };
+
+    if(byId('btn-sync-generate')) byId('btn-sync-generate').onclick = function(){ syncGenerate(); render(); };
+    if(byId('btn-sync-show-join')) byId('btn-sync-show-join').onclick = function(){ state.showSyncJoin = true; render(); };
+    if(byId('btn-sync-join')) byId('btn-sync-join').onclick = function(){
+      var code = byId('f-sync-join') ? byId('f-sync-join').value : '';
+      syncJoin(code);
+      state.showSyncJoin = false;
+      render();
+    };
+    if(byId('btn-sync-disable')) byId('btn-sync-disable').onclick = function(){
+      if(!confirm('Désactiver la synchronisation ? Tes données resteront sur cet appareil mais ne seront plus partagées avec l\'autre.')) return;
+      syncDisable();
       render();
     };
   }
 
   render();
+
+  if(state.syncCode){ syncPull(); }
+  setInterval(function(){ syncPull(); }, 20000);
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible') syncPull();
+  });
 })();
 </script>
 </body>
