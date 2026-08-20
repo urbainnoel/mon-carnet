@@ -117,6 +117,9 @@
     ['Factures','#ca8a04'], ['Autres','#57534e']
   ];
   var INCOME_CATS = ['Salaire','Vente','Remboursement','Autres'];
+  var PARTNER_TYPES = [
+    ['fournisseur','Fournisseur'], ['client','Client'], ['pret','Prêt d\'argent']
+  ];
 
   var state = {
     transactions: JSON.parse(localStorage.getItem(TX_KEY) || '[]'),
@@ -137,7 +140,8 @@
     showAddBusiness: false,
     showAddPartner: false,
     showAddBizTx: false,
-    bizFormType: 'received'
+    bizFormType: 'received',
+    formPartnerType: PARTNER_TYPES[0][0]
   };
 
   function save(){
@@ -176,6 +180,10 @@
 
   function partnersOf(bizId){
     return state.partners.filter(function(p){ return p.businessId === bizId; });
+  }
+  function partnerTypeLabel(type){
+    var f = PARTNER_TYPES.find(function(t){ return t[0] === type; });
+    return f ? f[1] : 'Autre';
   }
   function partnerTotals(partnerId){
     var received = 0, owed = 0;
@@ -306,7 +314,7 @@
           var pBiz = state.businesses.find(function(b){ return b.id === partner.businessId; });
           var pt = partnerTotals(partner.id);
           html += '<div class="biz-header"><button class="back-btn" id="btn-back-partner">←</button>';
-          html += '  <div style="flex:1"><div class="biz-title">' + esc(partner.name) + '</div><div class="biz-sub">' + esc(pBiz?pBiz.name:'') + '</div></div>';
+          html += '  <div style="flex:1"><div class="biz-title">' + esc(partner.name) + '</div><div class="biz-sub">' + esc(partnerTypeLabel(partner.type)) + ' · ' + esc(pBiz?pBiz.name:'') + '</div></div>';
           html += '  <button class="del-btn" data-del-partner="' + partner.id + '">🗑</button></div>';
           html += '<div class="stat-grid">';
           html += '  <div class="stat-card"><div class="stat-label" style="color:var(--green)">↑ Reçu</div><div class="stat-value">' + fmt(pt.received) + ' ' + esc(state.currency) + '</div></div>';
@@ -347,16 +355,24 @@
           if(parts.length === 0){
             html += '<div class="empty">Aucun partenaire pour l\'instant.<br>Touche + pour en ajouter un.</div>';
           } else {
-            html += '<div class="ledger">';
-            parts.forEach(function(p){
-              var pt2 = partnerTotals(p.id);
-              html += '<div class="row" data-open-partner="' + p.id + '">';
-              html += '  <div><div class="row-note">' + esc(p.name) + '</div>';
-              html += '  <div class="row-meta">Reçu ' + fmt(pt2.received) + ' · Dû ' + fmt(pt2.owed) + '</div></div>';
-              html += '  <div class="row-right"><span class="amount ' + (pt2.net>0?'owed':(pt2.net<0?'income':'')) + '">' + fmt(Math.abs(pt2.net)) + '</span></div>';
+            var typeGroups = PARTNER_TYPES.map(function(t){ return t[0]; }).concat(['__other__']);
+            typeGroups.forEach(function(gt){
+              var groupParts = parts.filter(function(p){
+                return gt === '__other__' ? PARTNER_TYPES.every(function(t){ return t[0] !== p.type; }) : p.type === gt;
+              });
+              if(groupParts.length === 0) return;
+              html += '<div class="month-title">' + (gt==='__other__' ? 'Autres' : esc(partnerTypeLabel(gt))) + '</div>';
+              html += '<div class="ledger">';
+              groupParts.forEach(function(p){
+                var pt2 = partnerTotals(p.id);
+                html += '<div class="row" data-open-partner="' + p.id + '">';
+                html += '  <div><div class="row-note">' + esc(p.name) + '</div>';
+                html += '  <div class="row-meta">Reçu ' + fmt(pt2.received) + ' · Dû ' + fmt(pt2.owed) + '</div></div>';
+                html += '  <div class="row-right"><span class="amount ' + (pt2.net>0?'owed':(pt2.net<0?'income':'')) + '">' + fmt(Math.abs(pt2.net)) + '</span></div>';
+                html += '</div>';
+              });
               html += '</div>';
             });
-            html += '</div>';
           }
         }
       } else {
@@ -423,6 +439,12 @@
       html += '    <div class="sheet-head"><span class="sheet-title">Nouveau partenaire</span><button class="close-btn" id="btn-close-add-partner">✕</button></div>';
       html += '    <label class="field-label">Nom du partenaire</label>';
       html += '    <input class="text-input" id="f-partner-name" placeholder="Ex: Awa">';
+      html += '    <label class="field-label">Type de partenaire</label>';
+      html += '    <div class="chips" id="partner-type-chips">';
+      PARTNER_TYPES.forEach(function(t){
+        html += '<button class="chip ' + (t[0]===state.formPartnerType?'selected':'') + '" data-ptype="' + t[0] + '">' + esc(t[1]) + '</button>';
+      });
+      html += '    </div>';
       html += '    <button class="save-btn" id="btn-save-partner">Ajouter</button>';
       html += '  </div>';
       html += '</div>';
@@ -472,7 +494,7 @@
     if(byId('btn-fab')) byId('btn-fab').onclick = function(){
       if(state.tab === 'business'){
         if(state.bizView === 'list'){ state.showAddBusiness = true; render(); return; }
-        if(state.bizView === 'detail'){ state.showAddPartner = true; render(); return; }
+        if(state.bizView === 'detail'){ state.showAddPartner = true; state.formPartnerType = PARTNER_TYPES[0][0]; render(); return; }
         if(state.bizView === 'partner'){ state.showAddBizTx = true; state.bizFormType = 'received'; render(); return; }
       }
       state.showAdd = true; state.formType = 'expense'; state.formCategory = EXPENSE_CATS[0][0]; render();
@@ -489,9 +511,13 @@
 
     document.querySelectorAll('.type-btn').forEach(function(b){
       b.onclick = function(){
+        var amt = byId('f-amount') ? byId('f-amount').value : '';
+        var note = byId('f-note') ? byId('f-note').value : '';
         state.formType = b.getAttribute('data-type');
         state.formCategory = (state.formType==='expense' ? EXPENSE_CATS[0][0] : INCOME_CATS[0]);
         render();
+        if(byId('f-amount')) byId('f-amount').value = amt;
+        if(byId('f-note')) byId('f-note').value = note;
         setTimeout(function(){
           var f = document.getElementById('f-amount');
           if(f) f.focus();
@@ -500,7 +526,14 @@
     });
 
     document.querySelectorAll('.chip').forEach(function(b){
-      b.onclick = function(){ state.formCategory = b.getAttribute('data-cat'); render(); };
+      b.onclick = function(){
+        var amt = byId('f-amount') ? byId('f-amount').value : '';
+        var note = byId('f-note') ? byId('f-note').value : '';
+        state.formCategory = b.getAttribute('data-cat');
+        render();
+        if(byId('f-amount')) byId('f-amount').value = amt;
+        if(byId('f-note')) byId('f-note').value = note;
+      };
     });
 
     document.querySelectorAll('[data-del]').forEach(function(b){
@@ -587,10 +620,18 @@
     if(byId('overlay-add-partner')) byId('overlay-add-partner').addEventListener('click', function(e){
       if(e.target.id === 'overlay-add-partner'){ state.showAddPartner = false; render(); }
     });
+    document.querySelectorAll('[data-ptype]').forEach(function(b){
+      b.onclick = function(){
+        var name = byId('f-partner-name') ? byId('f-partner-name').value : '';
+        state.formPartnerType = b.getAttribute('data-ptype');
+        render();
+        if(byId('f-partner-name')) byId('f-partner-name').value = name;
+      };
+    });
     if(byId('btn-save-partner')) byId('btn-save-partner').onclick = function(){
       var name = byId('f-partner-name').value.trim();
       if(!name){ byId('f-partner-name').focus(); return; }
-      state.partners.push({ id: uid(), businessId: state.selectedBusinessId, name: name });
+      state.partners.push({ id: uid(), businessId: state.selectedBusinessId, name: name, type: state.formPartnerType });
       savePartners();
       state.showAddPartner = false;
       render();
@@ -598,8 +639,12 @@
 
     document.querySelectorAll('[data-biztype]').forEach(function(b){
       b.onclick = function(){
+        var amt = byId('f-biztx-amount') ? byId('f-biztx-amount').value : '';
+        var note = byId('f-biztx-note') ? byId('f-biztx-note').value : '';
         state.bizFormType = b.getAttribute('data-biztype');
         render();
+        if(byId('f-biztx-amount')) byId('f-biztx-amount').value = amt;
+        if(byId('f-biztx-note')) byId('f-biztx-note').value = note;
         setTimeout(function(){ var f = document.getElementById('f-biztx-amount'); if(f) f.focus(); }, 0);
       };
     });
