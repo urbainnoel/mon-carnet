@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#292524">
+<title>Mon Carnet</title>
+<style>
+  :root{
+    --paper:#fdf8ee;
+    --ink:#292524;
+    --ink-2:#78716c;
+    --line:#e7e2d6;
+    --card:#ffffff;
+    --green:#059669;
+    --red:#e11d48;
+    --gold:#d97706;
+  }
+  * { box-sizing: border-box; }
+  html,body{ margin:0; padding:0; background:var(--paper); color:var(--ink);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  #app{ max-width:480px; margin:0 auto; min-height:100vh; padding-bottom:100px; }
+
+  .header{ background:var(--ink); color:var(--paper); padding:32px 20px 40px; border-radius:0 0 28px 28px; }
+  .header-top{ display:flex; align-items:center; justify-content:space-between; margin-bottom:22px; }
+  .brand{ display:flex; align-items:center; gap:8px; font-size:18px; font-weight:600; letter-spacing:.02em; }
+  .settings-btn{ background:none; border:none; color:#d6c9a3; font-size:20px; cursor:pointer; padding:4px; }
+  .balance-label{ font-size:11px; text-transform:uppercase; letter-spacing:.15em; color:#c9bfa0; margin-bottom:4px; }
+  .balance{ font-family: "Courier New", monospace; font-size:36px; font-weight:700; }
+  .balance.pos{ color:#6ee7b7; }
+  .balance.neg{ color:#fda4af; }
+
+  .tabs{ display:flex; gap:4px; margin:18px 20px 0; background:#eee7d6; border-radius:14px; padding:4px; }
+  .tab{ flex:1; padding:9px; border:none; border-radius:10px; background:transparent; font-size:14px; font-weight:600; color:var(--ink-2); cursor:pointer; }
+  .tab.active{ background:var(--card); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.06); }
+
+  .content{ padding:20px; }
+  .month-title{ font-size:11px; text-transform:uppercase; letter-spacing:.12em; color:var(--ink-2); margin:0 0 8px; font-weight:600; }
+  .ledger{ background:var(--card); border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.05); margin-bottom:22px; }
+  .row{ display:flex; align-items:center; justify-content:space-between; padding:13px 16px; border-bottom:1px solid var(--line); }
+  .row:last-child{ border-bottom:none; }
+  .row-note{ font-size:14px; font-weight:600; }
+  .row-meta{ font-size:12px; color:var(--ink-2); margin-top:2px; }
+  .row-right{ display:flex; align-items:center; gap:10px; }
+  .amount{ font-family:"Courier New", monospace; font-weight:700; font-size:14px; }
+  .amount.income{ color:var(--green); }
+  .amount.expense{ color:var(--red); }
+  .del-btn{ background:none; border:none; color:#d6d3d1; cursor:pointer; font-size:15px; }
+  .empty{ text-align:center; color:var(--ink-2); font-size:14px; margin-top:60px; line-height:1.6; }
+
+  select.month-select{ width:100%; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--card); font-size:14px; margin-bottom:16px; }
+  .stat-grid{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px; }
+  .stat-card{ background:var(--card); border-radius:16px; padding:14px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .stat-label{ font-size:12px; font-weight:600; margin-bottom:4px; display:flex; align-items:center; gap:5px; }
+  .stat-value{ font-family:"Courier New", monospace; font-weight:700; font-size:17px; }
+
+  .chart-card{ background:var(--card); border-radius:16px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .chart-title{ font-size:14px; font-weight:600; margin-bottom:12px; }
+  .donut-wrap{ display:flex; justify-content:center; margin-bottom:14px; }
+  .donut{ width:160px; height:160px; border-radius:50%; position:relative; }
+  .donut::after{ content:''; position:absolute; inset:32px; background:var(--card); border-radius:50%; }
+  .legend-row{ display:flex; align-items:center; justify-content:space-between; font-size:13px; padding:6px 0; }
+  .legend-left{ display:flex; align-items:center; gap:8px; }
+  .dot{ width:9px; height:9px; border-radius:50%; }
+  .legend-amount{ font-family:"Courier New", monospace; }
+  .legend-pct{ color:var(--ink-2); font-size:12px; width:34px; text-align:right; display:inline-block; }
+
+  .fab{ position:fixed; bottom:24px; right:calc(50% - 240px + 24px); background:var(--ink); color:#fcd34d; border:none; width:56px; height:56px; border-radius:50%; font-size:26px; box-shadow:0 6px 16px rgba(0,0,0,.25); cursor:pointer; }
+  @media (max-width:480px){ .fab{ right:24px; } }
+
+  .overlay{ position:fixed; inset:0; background:rgba(41,37,36,.45); display:flex; align-items:flex-end; justify-content:center; z-index:50; }
+  .sheet{ background:var(--card); width:100%; max-width:480px; border-radius:24px 24px 0 0; padding:20px 20px 32px; max-height:88vh; overflow-y:auto; }
+  .sheet-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
+  .sheet-title{ font-size:17px; font-weight:700; }
+  .close-btn{ background:none; border:none; font-size:18px; color:var(--ink-2); cursor:pointer; }
+
+  .type-toggle{ display:flex; gap:8px; background:#f5f2e9; border-radius:12px; padding:4px; margin-bottom:18px; }
+  .type-btn{ flex:1; padding:9px; border:none; border-radius:9px; font-weight:600; font-size:14px; cursor:pointer; background:transparent; color:var(--ink-2); }
+  .type-btn.expense-active{ background:var(--red); color:white; }
+  .type-btn.income-active{ background:var(--green); color:white; }
+
+  label.field-label{ font-size:12px; color:var(--ink-2); font-weight:600; display:block; margin-bottom:6px; }
+  input.amount-input{ width:100%; font-family:"Courier New", monospace; font-size:26px; font-weight:700; border:none; border-bottom:2px solid var(--line); padding:8px 0; margin-bottom:18px; outline:none; background:transparent; color:var(--ink); }
+  input.amount-input:focus{ border-color:var(--ink); }
+  .chips{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .chip{ padding:7px 13px; border-radius:999px; font-size:13px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; }
+  .chip.selected{ background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  input.text-input{ width:100%; border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:14px; margin-bottom:18px; outline:none; }
+  input.text-input:focus{ border-color:var(--ink-2); }
+  .save-btn{ width:100%; background:var(--ink); color:var(--paper); border:none; border-radius:12px; padding:14px; font-size:15px; font-weight:700; cursor:pointer; }
+
+  .type-btn.owed-active{ background:var(--gold); color:white; }
+  .amount.owed{ color:var(--gold); }
+  .row[data-open-biz], .row[data-open-partner]{ cursor:pointer; }
+  .biz-header{ display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+  .back-btn{ background:none; border:none; font-size:20px; color:var(--ink); cursor:pointer; padding:4px 8px 4px 0; }
+  .biz-title{ font-size:17px; font-weight:700; }
+  .biz-sub{ font-size:12px; color:var(--ink-2); }
+  .solde-card{ background:var(--card); border-radius:16px; padding:14px 16px; box-shadow:0 1px 3px rgba(0,0,0,.05); font-size:14px; font-weight:600; margin-bottom:16px; text-align:center; }
+  .solde-card.pos{ color:var(--green); }
+  .solde-card.neg{ color:var(--red); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function(){
+  var TX_KEY = 'khata_transactions_v1';
+  var CUR_KEY = 'khata_currency_v1';
+  var BIZ_KEY = 'khata_businesses_v1';
+  var PARTNER_KEY = 'khata_partners_v1';
+  var BIZTX_KEY = 'khata_biz_tx_v1';
+
+  var EXPENSE_CATS = [
+    ['Alimentation','#b45309'], ['Transport','#0f766e'], ['Logement','#7c3aed'],
+    ['Santé','#e11d48'], ['Loisirs','#2563eb'], ['Shopping','#c026d3'],
+    ['Factures','#ca8a04'], ['Autres','#57534e']
+  ];
+  var INCOME_CATS = ['Salaire','Vente','Remboursement','Autres'];
+
+  var state = {
+    transactions: JSON.parse(localStorage.getItem(TX_KEY) || '[]'),
+    currency: localStorage.getItem(CUR_KEY) || '€',
+    tab: 'registre',
+    selectedMonth: new Date().toISOString().slice(0,7),
+    showAdd: false,
+    showSettings: false,
+    formType: 'expense',
+    formCategory: EXPENSE_CATS[0][0],
+
+    businesses: JSON.parse(localStorage.getItem(BIZ_KEY) || '[]'),
+    partners: JSON.parse(localStorage.getItem(PARTNER_KEY) || '[]'),
+    bizTx: JSON.parse(localStorage.getItem(BIZTX_KEY) || '[]'),
+    bizView: 'list',
+    selectedBusinessId: null,
+    selectedPartnerId: null,
+    showAddBusiness: false,
+    showAddPartner: false,
+    showAddBizTx: false,
+    bizFormType: 'received'
+  };
+
+  function save(){
+    localStorage.setItem(TX_KEY, JSON.stringify(state.transactions));
+  }
+  function saveBiz(){ localStorage.setItem(BIZ_KEY, JSON.stringify(state.businesses)); }
+  function savePartners(){ localStorage.setItem(PARTNER_KEY, JSON.stringify(state.partners)); }
+  function saveBizTx(){ localStorage.setItem(BIZTX_KEY, JSON.stringify(state.bizTx)); }
+  function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+  function fmt(n){ return new Intl.NumberFormat('fr-FR').format(Math.round(n)); }
+  function monthLabel(key){
+    var d = new Date(key + '-01T00:00:00');
+    return d.toLocaleDateString('fr-FR', { month:'long', year:'numeric' });
+  }
+  function esc(s){ var d=document.createElement('div'); d.innerText = s==null?'':s; return d.innerHTML; }
+
+  function balanceTotal(){
+    return state.transactions.reduce(function(a,t){ return a + (t.type==='income'? t.amount : -t.amount); }, 0);
+  }
+  function monthTx(){
+    return state.transactions.filter(function(t){ return t.date.slice(0,7) === state.selectedMonth; });
+  }
+  function groupedByMonth(){
+    var map = {};
+    state.transactions.forEach(function(t){
+      var k = t.date.slice(0,7);
+      (map[k] = map[k] || []).push(t);
+    });
+    Object.keys(map).forEach(function(k){ map[k].sort(function(a,b){ return b.date.localeCompare(a.date); }); });
+    return Object.keys(map).sort().reverse().map(function(k){ return [k, map[k]]; });
+  }
+  function catColor(name){
+    var f = EXPENSE_CATS.find(function(c){ return c[0]===name; });
+    return f ? f[1] : '#57534e';
+  }
+
+  function partnersOf(bizId){
+    return state.partners.filter(function(p){ return p.businessId === bizId; });
+  }
+  function partnerTotals(partnerId){
+    var received = 0, owed = 0;
+    state.bizTx.forEach(function(t){
+      if(t.partnerId !== partnerId) return;
+      if(t.type === 'received') received += t.amount; else owed += t.amount;
+    });
+    return { received: received, owed: owed, net: owed - received };
+  }
+  function businessTotals(bizId){
+    var received = 0, owed = 0;
+    partnersOf(bizId).forEach(function(p){
+      var t = partnerTotals(p.id);
+      received += t.received; owed += t.owed;
+    });
+    return { received: received, owed: owed, net: owed - received };
+  }
+  function partnerTxList(partnerId){
+    return state.bizTx.filter(function(t){ return t.partnerId === partnerId; })
+      .sort(function(a,b){ return b.date.localeCompare(a.date); });
+  }
+  function soldeLabel(net){
+    if(net > 0) return 'Le partenaire doit encore ' + fmt(net) + ' ' + esc(state.currency);
+    if(net < 0) return 'Trop perçu : ' + fmt(Math.abs(net)) + ' ' + esc(state.currency);
+    return 'Solde équilibré';
+  }
+
+  function render(){
+    var el = document.getElementById('app');
+    var bal = balanceTotal();
+    var mtx = monthTx();
+    var income = mtx.filter(function(t){return t.type==='income';}).reduce(function(a,t){return a+t.amount;},0);
+    var expense = mtx.filter(function(t){return t.type==='expense';}).reduce(function(a,t){return a+t.amount;},0);
+
+    var byCat = {};
+    mtx.filter(function(t){return t.type==='expense';}).forEach(function(t){
+      byCat[t.category] = (byCat[t.category]||0) + t.amount;
+    });
+    var catList = Object.keys(byCat).map(function(name){
+      return { name: name, value: byCat[name], color: catColor(name) };
+    }).sort(function(a,b){ return b.value - a.value; });
+
+    var monthsSet = {};
+    state.transactions.forEach(function(t){ monthsSet[t.date.slice(0,7)] = true; });
+    monthsSet[state.selectedMonth] = true;
+    var months = Object.keys(monthsSet).sort().reverse();
+
+    var html = '';
+    html += '<div class="header">';
+    html += '  <div class="header-top">';
+    html += '    <div class="brand">📒 Mon Carnet</div>';
+    html += '    <button class="settings-btn" id="btn-settings">⚙</button>';
+    html += '  </div>';
+    html += '  <div class="balance-label">Solde total</div>';
+    html += '  <div class="balance ' + (bal>=0?'pos':'neg') + '">' + (bal>=0?'+':'-') + fmt(Math.abs(bal)) + ' ' + esc(state.currency) + '</div>';
+    html += '</div>';
+
+    html += '<div class="tabs">';
+    html += '  <button class="tab ' + (state.tab==='registre'?'active':'') + '" data-tab="registre">Registre</button>';
+    html += '  <button class="tab ' + (state.tab==='apercu'?'active':'') + '" data-tab="apercu">Aperçu</button>';
+    html += '  <button class="tab ' + (state.tab==='business'?'active':'') + '" data-tab="business">Business</button>';
+    html += '</div>';
+
+    html += '<div class="content">';
+    if(state.tab === 'registre'){
+      var groups = groupedByMonth();
+      if(groups.length === 0){
+        html += '<div class="empty">Aucune écriture pour l\'instant.<br>Touche + pour ajouter ta première ligne.</div>';
+      } else {
+        groups.forEach(function(g){
+          var key = g[0], list = g[1];
+          html += '<div class="month-title">' + esc(monthLabel(key)) + '</div>';
+          html += '<div class="ledger">';
+          list.forEach(function(t){
+            var d = new Date(t.date + 'T00:00:00');
+            var dateStr = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
+            html += '<div class="row">';
+            html += '  <div><div class="row-note">' + esc(t.note || t.category) + '</div>';
+            html += '  <div class="row-meta">' + esc(t.category) + ' · ' + dateStr + '</div></div>';
+            html += '  <div class="row-right">';
+            html += '    <span class="amount ' + t.type + '">' + (t.type==='income'?'+':'-') + fmt(t.amount) + '</span>';
+            html += '    <button class="del-btn" data-del="' + t.id + '">🗑</button>';
+            html += '  </div>';
+            html += '</div>';
+          });
+          html += '</div>';
+        });
+      }
+    } else if(state.tab === 'apercu'){
+      html += '<select class="month-select" id="month-select">';
+      months.forEach(function(m){
+        html += '<option value="' + m + '"' + (m===state.selectedMonth?' selected':'') + '>' + esc(monthLabel(m)) + '</option>';
+      });
+      html += '</select>';
+
+      html += '<div class="stat-grid">';
+      html += '  <div class="stat-card"><div class="stat-label" style="color:var(--green)">↑ Revenus</div><div class="stat-value">' + fmt(income) + ' ' + esc(state.currency) + '</div></div>';
+      html += '  <div class="stat-card"><div class="stat-label" style="color:var(--red)">↓ Dépenses</div><div class="stat-value">' + fmt(expense) + ' ' + esc(state.currency) + '</div></div>';
+      html += '</div>';
+
+      if(catList.length > 0){
+        var cumulative = 0;
+        var gradientParts = [];
+        catList.forEach(function(c){
+          var pct = expense ? (c.value/expense*100) : 0;
+          var start = cumulative, end = cumulative + pct;
+          gradientParts.push(c.color + ' ' + start.toFixed(2) + '% ' + end.toFixed(2) + '%');
+          cumulative = end;
+        });
+        html += '<div class="chart-card">';
+        html += '  <div class="chart-title">Répartition des dépenses</div>';
+        html += '  <div class="donut-wrap"><div class="donut" style="background:conic-gradient(' + gradientParts.join(',') + ')"></div></div>';
+        catList.forEach(function(c){
+          var pct = expense ? Math.round(c.value/expense*100) : 0;
+          html += '<div class="legend-row">';
+          html += '  <div class="legend-left"><span class="dot" style="background:' + c.color + '"></span><span>' + esc(c.name) + '</span></div>';
+          html += '  <div><span class="legend-amount">' + fmt(c.value) + ' ' + esc(state.currency) + '</span> <span class="legend-pct">' + pct + '%</span></div>';
+          html += '</div>';
+        });
+        html += '</div>';
+      } else {
+        html += '<div class="empty">Pas de dépenses ce mois-ci.</div>';
+      }
+    } else if(state.tab === 'business'){
+      if(state.bizView === 'partner' && state.selectedPartnerId){
+        var partner = state.partners.find(function(p){ return p.id === state.selectedPartnerId; });
+        if(partner){
+          var pBiz = state.businesses.find(function(b){ return b.id === partner.businessId; });
+          var pt = partnerTotals(partner.id);
+          html += '<div class="biz-header"><button class="back-btn" id="btn-back-partner">←</button>';
+          html += '  <div style="flex:1"><div class="biz-title">' + esc(partner.name) + '</div><div class="biz-sub">' + esc(pBiz?pBiz.name:'') + '</div></div>';
+          html += '  <button class="del-btn" data-del-partner="' + partner.id + '">🗑</button></div>';
+          html += '<div class="stat-grid">';
+          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--green)">↑ Reçu</div><div class="stat-value">' + fmt(pt.received) + ' ' + esc(state.currency) + '</div></div>';
+          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--gold)">↓ Dû</div><div class="stat-value">' + fmt(pt.owed) + ' ' + esc(state.currency) + '</div></div>';
+          html += '</div>';
+          html += '<div class="solde-card ' + (pt.net>0?'neg':(pt.net<0?'pos':'')) + '">' + soldeLabel(pt.net) + '</div>';
+          var txs = partnerTxList(partner.id);
+          if(txs.length === 0){
+            html += '<div class="empty">Aucun mouvement pour l\'instant.<br>Touche + pour en ajouter un.</div>';
+          } else {
+            html += '<div class="ledger">';
+            txs.forEach(function(t){
+              var d = new Date(t.date + 'T00:00:00');
+              var dateStr = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
+              html += '<div class="row">';
+              html += '  <div><div class="row-note">' + (t.type==='received'?'Reçu':'Dû') + (t.note? ' · ' + esc(t.note) : '') + '</div>';
+              html += '  <div class="row-meta">' + dateStr + '</div></div>';
+              html += '  <div class="row-right">';
+              html += '    <span class="amount ' + (t.type==='received'?'income':'owed') + '">' + fmt(t.amount) + '</span>';
+              html += '    <button class="del-btn" data-del-biztx="' + t.id + '">🗑</button>';
+              html += '  </div></div>';
+            });
+            html += '</div>';
+          }
+        }
+      } else if(state.bizView === 'detail' && state.selectedBusinessId){
+        var biz2 = state.businesses.find(function(b){ return b.id === state.selectedBusinessId; });
+        if(biz2){
+          var bt = businessTotals(biz2.id);
+          html += '<div class="biz-header"><button class="back-btn" id="btn-back-biz">←</button>';
+          html += '  <div class="biz-title" style="flex:1">' + esc(biz2.name) + '</div>';
+          html += '  <button class="del-btn" data-del-biz="' + biz2.id + '">🗑</button></div>';
+          html += '<div class="stat-grid">';
+          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--green)">↑ Reçu total</div><div class="stat-value">' + fmt(bt.received) + ' ' + esc(state.currency) + '</div></div>';
+          html += '  <div class="stat-card"><div class="stat-label" style="color:var(--gold)">↓ Dû total</div><div class="stat-value">' + fmt(bt.owed) + ' ' + esc(state.currency) + '</div></div>';
+          html += '</div>';
+          var parts = partnersOf(biz2.id);
+          if(parts.length === 0){
+            html += '<div class="empty">Aucun partenaire pour l\'instant.<br>Touche + pour en ajouter un.</div>';
+          } else {
+            html += '<div class="ledger">';
+            parts.forEach(function(p){
+              var pt2 = partnerTotals(p.id);
+              html += '<div class="row" data-open-partner="' + p.id + '">';
+              html += '  <div><div class="row-note">' + esc(p.name) + '</div>';
+              html += '  <div class="row-meta">Reçu ' + fmt(pt2.received) + ' · Dû ' + fmt(pt2.owed) + '</div></div>';
+              html += '  <div class="row-right"><span class="amount ' + (pt2.net>0?'owed':(pt2.net<0?'income':'')) + '">' + fmt(Math.abs(pt2.net)) + '</span></div>';
+              html += '</div>';
+            });
+            html += '</div>';
+          }
+        }
+      } else {
+        if(state.businesses.length === 0){
+          html += '<div class="empty">Aucune interface business pour l\'instant.<br>Touche + pour en créer une.</div>';
+        } else {
+          html += '<div class="ledger">';
+          state.businesses.forEach(function(b){
+            var bt2 = businessTotals(b.id);
+            html += '<div class="row" data-open-biz="' + b.id + '">';
+            html += '  <div><div class="row-note">' + esc(b.name) + '</div>';
+            html += '  <div class="row-meta">' + partnersOf(b.id).length + ' partenaire(s)</div></div>';
+            html += '  <div class="row-right"><span class="amount ' + (bt2.net>0?'owed':(bt2.net<0?'income':'')) + '">' + fmt(Math.abs(bt2.net)) + '</span></div>';
+            html += '</div>';
+          });
+          html += '</div>';
+        }
+      }
+    }
+    html += '</div>';
+
+    html += '<button class="fab" id="btn-fab">+</button>';
+
+    if(state.showAdd){
+      var cats = state.formType === 'expense' ? EXPENSE_CATS.map(function(c){return c[0];}) : INCOME_CATS;
+      html += '<div class="overlay" id="overlay-add">';
+      html += '  <div class="sheet" id="sheet-add">';
+      html += '    <div class="sheet-head"><span class="sheet-title">Nouvelle écriture</span><button class="close-btn" id="btn-close-add">✕</button></div>';
+      html += '    <div class="type-toggle">';
+      html += '      <button class="type-btn ' + (state.formType==='expense'?'expense-active':'') + '" data-type="expense">Dépense</button>';
+      html += '      <button class="type-btn ' + (state.formType==='income'?'income-active':'') + '" data-type="income">Revenu</button>';
+      html += '    </div>';
+      html += '    <label class="field-label">Montant</label>';
+      html += '    <input class="amount-input" id="f-amount" type="number" inputmode="decimal" placeholder="0">';
+      html += '    <label class="field-label">Catégorie</label>';
+      html += '    <div class="chips" id="chips">';
+      cats.forEach(function(c){
+        html += '<button class="chip ' + (c===state.formCategory?'selected':'') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+      });
+      html += '    </div>';
+      html += '    <label class="field-label">Note (optionnel)</label>';
+      html += '    <input class="text-input" id="f-note" placeholder="Ex: courses au marché">';
+      html += '    <label class="field-label">Date</label>';
+      html += '    <input class="text-input" id="f-date" type="date" value="' + new Date().toISOString().slice(0,10) + '">';
+      html += '    <button class="save-btn" id="btn-save">Enregistrer</button>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
+    if(state.showAddBusiness){
+      html += '<div class="overlay" id="overlay-add-biz">';
+      html += '  <div class="sheet">';
+      html += '    <div class="sheet-head"><span class="sheet-title">Nouveau business</span><button class="close-btn" id="btn-close-add-biz">✕</button></div>';
+      html += '    <label class="field-label">Nom du business</label>';
+      html += '    <input class="text-input" id="f-biz-name" placeholder="Ex: Import-export">';
+      html += '    <button class="save-btn" id="btn-save-biz">Créer</button>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
+    if(state.showAddPartner){
+      html += '<div class="overlay" id="overlay-add-partner">';
+      html += '  <div class="sheet">';
+      html += '    <div class="sheet-head"><span class="sheet-title">Nouveau partenaire</span><button class="close-btn" id="btn-close-add-partner">✕</button></div>';
+      html += '    <label class="field-label">Nom du partenaire</label>';
+      html += '    <input class="text-input" id="f-partner-name" placeholder="Ex: Awa">';
+      html += '    <button class="save-btn" id="btn-save-partner">Ajouter</button>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
+    if(state.showAddBizTx){
+      html += '<div class="overlay" id="overlay-add-biztx">';
+      html += '  <div class="sheet">';
+      html += '    <div class="sheet-head"><span class="sheet-title">Nouveau mouvement</span><button class="close-btn" id="btn-close-add-biztx">✕</button></div>';
+      html += '    <div class="type-toggle">';
+      html += '      <button class="type-btn ' + (state.bizFormType==='received'?'income-active':'') + '" data-biztype="received">Reçu</button>';
+      html += '      <button class="type-btn ' + (state.bizFormType==='owed'?'owed-active':'') + '" data-biztype="owed">Dû</button>';
+      html += '    </div>';
+      html += '    <label class="field-label">Montant</label>';
+      html += '    <input class="amount-input" id="f-biztx-amount" type="number" inputmode="decimal" placeholder="0">';
+      html += '    <label class="field-label">Note (optionnel)</label>';
+      html += '    <input class="text-input" id="f-biztx-note" placeholder="Ex: acompte">';
+      html += '    <label class="field-label">Date</label>';
+      html += '    <input class="text-input" id="f-biztx-date" type="date" value="' + new Date().toISOString().slice(0,10) + '">';
+      html += '    <button class="save-btn" id="btn-save-biztx">Enregistrer</button>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
+    if(state.showSettings){
+      html += '<div class="overlay" id="overlay-settings">';
+      html += '  <div class="sheet">';
+      html += '    <div class="sheet-head"><span class="sheet-title">Réglages</span><button class="close-btn" id="btn-close-settings">✕</button></div>';
+      html += '    <label class="field-label">Symbole de devise</label>';
+      html += '    <input class="text-input" id="f-currency" maxlength="5" value="' + esc(state.currency) + '">';
+      html += '    <button class="save-btn" id="btn-save-settings">Enregistrer</button>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
+    el.innerHTML = html;
+    bind();
+  }
+
+  function bind(){
+    var byId = function(id){ return document.getElementById(id); };
+
+    document.querySelectorAll('.tab').forEach(function(b){
+      b.onclick = function(){ state.tab = b.getAttribute('data-tab'); render(); };
+    });
+
+    if(byId('btn-fab')) byId('btn-fab').onclick = function(){
+      if(state.tab === 'business'){
+        if(state.bizView === 'list'){ state.showAddBusiness = true; render(); return; }
+        if(state.bizView === 'detail'){ state.showAddPartner = true; render(); return; }
+        if(state.bizView === 'partner'){ state.showAddBizTx = true; state.bizFormType = 'received'; render(); return; }
+      }
+      state.showAdd = true; state.formType = 'expense'; state.formCategory = EXPENSE_CATS[0][0]; render();
+    };
+    if(byId('btn-settings')) byId('btn-settings').onclick = function(){ state.showSettings = true; render(); };
+    if(byId('btn-close-add')) byId('btn-close-add').onclick = function(){ state.showAdd = false; render(); };
+    if(byId('overlay-add')) byId('overlay-add').addEventListener('click', function(e){
+      if(e.target.id === 'overlay-add'){ state.showAdd = false; render(); }
+    });
+    if(byId('btn-close-settings')) byId('btn-close-settings').onclick = function(){ state.showSettings = false; render(); };
+    if(byId('overlay-settings')) byId('overlay-settings').addEventListener('click', function(e){
+      if(e.target.id === 'overlay-settings'){ state.showSettings = false; render(); }
+    });
+
+    document.querySelectorAll('.type-btn').forEach(function(b){
+      b.onclick = function(){
+        state.formType = b.getAttribute('data-type');
+        state.formCategory = (state.formType==='expense' ? EXPENSE_CATS[0][0] : INCOME_CATS[0]);
+        render();
+        setTimeout(function(){
+          var f = document.getElementById('f-amount');
+          if(f) f.focus();
+        }, 0);
+      };
+    });
+
+    document.querySelectorAll('.chip').forEach(function(b){
+      b.onclick = function(){ state.formCategory = b.getAttribute('data-cat'); render(); };
+    });
+
+    document.querySelectorAll('[data-del]').forEach(function(b){
+      b.onclick = function(){
+        var id = b.getAttribute('data-del');
+        state.transactions = state.transactions.filter(function(t){ return t.id !== id; });
+        save(); render();
+      };
+    });
+
+    if(byId('month-select')) byId('month-select').onchange = function(e){
+      state.selectedMonth = e.target.value; render();
+    };
+
+    if(byId('btn-save')) byId('btn-save').onclick = function(){
+      var amount = parseFloat(byId('f-amount').value);
+      if(!amount || amount <= 0){ byId('f-amount').focus(); return; }
+      var note = byId('f-note').value.trim();
+      var date = byId('f-date').value || new Date().toISOString().slice(0,10);
+      state.transactions.unshift({
+        id: uid(), type: state.formType, amount: amount,
+        category: state.formCategory, note: note, date: date
+      });
+      save();
+      state.showAdd = false;
+      render();
+    };
+
+    document.querySelectorAll('[data-open-biz]').forEach(function(el){
+      el.onclick = function(){ state.selectedBusinessId = el.getAttribute('data-open-biz'); state.bizView = 'detail'; render(); };
+    });
+    document.querySelectorAll('[data-open-partner]').forEach(function(el){
+      el.onclick = function(){ state.selectedPartnerId = el.getAttribute('data-open-partner'); state.bizView = 'partner'; render(); };
+    });
+    if(byId('btn-back-biz')) byId('btn-back-biz').onclick = function(){ state.bizView = 'list'; state.selectedBusinessId = null; render(); };
+    if(byId('btn-back-partner')) byId('btn-back-partner').onclick = function(){ state.bizView = 'detail'; state.selectedPartnerId = null; render(); };
+
+    document.querySelectorAll('[data-del-biz]').forEach(function(b){
+      b.onclick = function(){
+        if(!confirm('Supprimer ce business et tous ses partenaires ?')) return;
+        var bizId = b.getAttribute('data-del-biz');
+        var partnerIds = state.partners.filter(function(p){ return p.businessId === bizId; }).map(function(p){ return p.id; });
+        state.businesses = state.businesses.filter(function(x){ return x.id !== bizId; });
+        state.partners = state.partners.filter(function(p){ return p.businessId !== bizId; });
+        state.bizTx = state.bizTx.filter(function(t){ return partnerIds.indexOf(t.partnerId) === -1; });
+        saveBiz(); savePartners(); saveBizTx();
+        state.bizView = 'list'; state.selectedBusinessId = null;
+        render();
+      };
+    });
+    document.querySelectorAll('[data-del-partner]').forEach(function(b){
+      b.onclick = function(){
+        if(!confirm('Supprimer ce partenaire et son historique ?')) return;
+        var partnerId = b.getAttribute('data-del-partner');
+        state.partners = state.partners.filter(function(p){ return p.id !== partnerId; });
+        state.bizTx = state.bizTx.filter(function(t){ return t.partnerId !== partnerId; });
+        savePartners(); saveBizTx();
+        state.bizView = 'detail'; state.selectedPartnerId = null;
+        render();
+      };
+    });
+    document.querySelectorAll('[data-del-biztx]').forEach(function(b){
+      b.onclick = function(){
+        var id = b.getAttribute('data-del-biztx');
+        state.bizTx = state.bizTx.filter(function(t){ return t.id !== id; });
+        saveBizTx(); render();
+      };
+    });
+
+    if(byId('btn-close-add-biz')) byId('btn-close-add-biz').onclick = function(){ state.showAddBusiness = false; render(); };
+    if(byId('overlay-add-biz')) byId('overlay-add-biz').addEventListener('click', function(e){
+      if(e.target.id === 'overlay-add-biz'){ state.showAddBusiness = false; render(); }
+    });
+    if(byId('btn-save-biz')) byId('btn-save-biz').onclick = function(){
+      var name = byId('f-biz-name').value.trim();
+      if(!name){ byId('f-biz-name').focus(); return; }
+      state.businesses.push({ id: uid(), name: name });
+      saveBiz();
+      state.showAddBusiness = false;
+      render();
+    };
+
+    if(byId('btn-close-add-partner')) byId('btn-close-add-partner').onclick = function(){ state.showAddPartner = false; render(); };
+    if(byId('overlay-add-partner')) byId('overlay-add-partner').addEventListener('click', function(e){
+      if(e.target.id === 'overlay-add-partner'){ state.showAddPartner = false; render(); }
+    });
+    if(byId('btn-save-partner')) byId('btn-save-partner').onclick = function(){
+      var name = byId('f-partner-name').value.trim();
+      if(!name){ byId('f-partner-name').focus(); return; }
+      state.partners.push({ id: uid(), businessId: state.selectedBusinessId, name: name });
+      savePartners();
+      state.showAddPartner = false;
+      render();
+    };
+
+    document.querySelectorAll('[data-biztype]').forEach(function(b){
+      b.onclick = function(){
+        state.bizFormType = b.getAttribute('data-biztype');
+        render();
+        setTimeout(function(){ var f = document.getElementById('f-biztx-amount'); if(f) f.focus(); }, 0);
+      };
+    });
+    if(byId('btn-close-add-biztx')) byId('btn-close-add-biztx').onclick = function(){ state.showAddBizTx = false; render(); };
+    if(byId('overlay-add-biztx')) byId('overlay-add-biztx').addEventListener('click', function(e){
+      if(e.target.id === 'overlay-add-biztx'){ state.showAddBizTx = false; render(); }
+    });
+    if(byId('btn-save-biztx')) byId('btn-save-biztx').onclick = function(){
+      var amount = parseFloat(byId('f-biztx-amount').value);
+      if(!amount || amount <= 0){ byId('f-biztx-amount').focus(); return; }
+      var note = byId('f-biztx-note').value.trim();
+      var date = byId('f-biztx-date').value || new Date().toISOString().slice(0,10);
+      state.bizTx.unshift({ id: uid(), partnerId: state.selectedPartnerId, type: state.bizFormType, amount: amount, note: note, date: date });
+      saveBizTx();
+      state.showAddBizTx = false;
+      render();
+    };
+
+    if(byId('btn-save-settings')) byId('btn-save-settings').onclick = function(){
+      var v = byId('f-currency').value.trim() || '€';
+      state.currency = v;
+      localStorage.setItem(CUR_KEY, v);
+      state.showSettings = false;
+      render();
+    };
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
