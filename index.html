@@ -298,6 +298,46 @@
     state.syncCode = '';
     localStorage.removeItem(SYNC_CODE_KEY);
   }
+
+  // ---- Export / import (sauvegarde locale) ----
+  function exportData(){
+    var payload = {
+      app: 'mon-carnet', version: 1, exportedAt: new Date().toISOString(),
+      transactions: state.transactions, currency: state.currency,
+      businesses: state.businesses, partners: state.partners, bizTx: state.bizTx
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'mon-carnet-sauvegarde-' + new Date().toISOString().slice(0,10) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+  function importData(file){
+    var reader = new FileReader();
+    reader.onload = function(e){
+      var data;
+      try{ data = JSON.parse(e.target.result); }
+      catch(err){ alert('Ce fichier n\'est pas une sauvegarde valide.'); return; }
+      if(!data || data.app !== 'mon-carnet'){ alert('Ce fichier n\'est pas une sauvegarde Mon Carnet.'); return; }
+      if(!confirm('Remplacer toutes les données actuelles par celles de cette sauvegarde ?')) return;
+      state.transactions = data.transactions || [];
+      state.currency = data.currency || state.currency;
+      state.businesses = data.businesses || [];
+      state.partners = data.partners || [];
+      state.bizTx = data.bizTx || [];
+      save();
+      localStorage.setItem(CUR_KEY, state.currency);
+      saveBiz(); savePartners(); saveBizTx();
+      state.showSettings = false;
+      render();
+      alert('Sauvegarde importée.');
+    };
+    reader.readAsText(file);
+  }
   function fmt(n){ return new Intl.NumberFormat('fr-FR').format(Math.round(n)); }
   function monthLabel(key){
     var d = new Date(key + '-01T00:00:00');
@@ -672,6 +712,15 @@
         }
         html += '    </div>';
       }
+
+      html += '    <label class="field-label" style="margin-top:22px">Sauvegarde</label>';
+      html += '    <div class="sync-box">';
+      html += '      <div class="sync-hint">Télécharge toutes tes données dans un fichier, indépendant de la synchronisation — utile si tu perds ton téléphone ou ton code.</div>';
+      html += '      <button class="save-btn" id="btn-export" style="margin-top:10px">Exporter mes données</button>';
+      html += '      <label class="save-btn" for="f-import-file" style="display:block;box-sizing:border-box;text-align:center;background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:10px;cursor:pointer">Importer une sauvegarde</label>';
+      html += '      <input type="file" id="f-import-file" accept="application/json" style="display:none">';
+      html += '    </div>';
+
       html += '  </div>';
       html += '</div>';
     }
@@ -948,6 +997,12 @@
       syncJoin(code);
       state.showSyncJoin = false;
       render();
+    };
+    if(byId('btn-export')) byId('btn-export').onclick = function(){ exportData(); };
+    if(byId('f-import-file')) byId('f-import-file').onchange = function(e){
+      var file = e.target.files && e.target.files[0];
+      if(file) importData(file);
+      e.target.value = '';
     };
     if(byId('btn-sync-disable')) byId('btn-sync-disable').onclick = function(){
       if(!confirm('Désactiver la synchronisation ? Tes données resteront sur cet appareil mais ne seront plus partagées avec l\'autre.')) return;
