@@ -64,9 +64,20 @@ développeur — garder les explications et les prochaines étapes simples.
   jour automatiquement après ~1 minute.
 - Installation sur téléphone : "Ajouter à l'écran d'accueil" depuis Chrome
   (fonctionne comme une app quasi-native, hors-ligne).
-- Pour un vrai `.apk` : l'utilisateur passe l'URL GitHub Pages dans
-  pwabuilder.com (pas besoin d'Android Studio ni de Node.js pour cette
-  étape).
+- Pour un vrai `.apk` : `manifest.json` + `sw.js` + `icons/` (ajoutés le
+  21/08/2026) rendent le site packageable par PWABuilder. Premier APK
+  généré directement via pwabuilder.com (Google Play → package
+  options → Download Package), en automatisant le site depuis le Browser
+  pane (les boutons sont dans des web components/shadow DOM, `.click()`
+  sur les coordonnées ne marche pas fiablement — il faut retrouver
+  l'élément par son texte via une recherche récursive dans les
+  `shadowRoot` puis cliquer le vrai `<button>` interne). Le zip généré
+  contient `Mon Carnet.apk`, `Mon Carnet.aab`, `signing.keystore` et
+  `signing-key-info.txt` (mot de passe de la clé de signature — à garder
+  précieusement, nécessaire pour publier une future mise à jour sur le
+  Play Store avec la même identité d'app). Pour régénérer un APK à jour
+  après une future modif, il suffit de repasser par pwabuilder.com avec
+  la même URL.
 
 ## Fonctionnalités déjà présentes
 
