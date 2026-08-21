@@ -92,7 +92,7 @@
 
   .type-btn.owed-active{ background:var(--gold); color:white; }
   .amount.owed{ color:var(--gold); }
-  .row[data-open-biz], .row[data-open-partner]{ cursor:pointer; }
+  .row[data-open-biz], .row[data-open-partner], .row[data-edit-tx], .row[data-edit-biztx]{ cursor:pointer; }
   .biz-header{ display:flex; align-items:center; gap:10px; margin-bottom:16px; }
   .back-btn{ background:none; border:none; font-size:20px; color:var(--ink); cursor:pointer; padding:4px 8px 4px 0; }
   .biz-title{ font-size:17px; font-weight:700; }
@@ -143,6 +143,8 @@
     showSettings: false,
     formType: 'expense',
     formCategory: EXPENSE_CATS[0][0],
+    editingTxId: null,
+    editingBizTxId: null,
 
     businesses: JSON.parse(localStorage.getItem(BIZ_KEY) || '[]'),
     partners: JSON.parse(localStorage.getItem(PARTNER_KEY) || '[]'),
@@ -413,7 +415,7 @@
           list.forEach(function(t){
             var d = new Date(t.date + 'T00:00:00');
             var dateStr = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
-            html += '<div class="row">';
+            html += '<div class="row" data-edit-tx="' + t.id + '">';
             html += '  <div><div class="row-note">' + esc(t.note || t.category) + '</div>';
             html += '  <div class="row-meta">' + esc(t.category) + ' · ' + dateStr + '</div></div>';
             html += '  <div class="row-right">';
@@ -486,7 +488,7 @@
               var d = new Date(t.date + 'T00:00:00');
               var dateStr = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
               var settledStr = t.settledAt ? new Date(t.settledAt + 'T00:00:00').toLocaleDateString('fr-FR', { day:'2-digit', month:'short' }) : '';
-              html += '<div class="row">';
+              html += '<div class="row" data-edit-biztx="' + t.id + '">';
               html += '  <div><div class="row-note">' + (t.type==='received'?receivedLabel:'Dû') + (t.note? ' · ' + esc(t.note) : '') + '</div>';
               html += '  <div class="row-meta">' + dateStr + (settledStr ? ' · ✓ Réglé le ' + settledStr : '') + '</div></div>';
               html += '  <div class="row-right">';
@@ -558,15 +560,16 @@
 
     if(state.showAdd){
       var cats = state.formType === 'expense' ? EXPENSE_CATS.map(function(c){return c[0];}) : INCOME_CATS;
+      var editingTx = state.editingTxId ? state.transactions.find(function(x){ return x.id === state.editingTxId; }) : null;
       html += '<div class="overlay" id="overlay-add">';
       html += '  <div class="sheet" id="sheet-add">';
-      html += '    <div class="sheet-head"><span class="sheet-title">Nouvelle écriture</span><button class="close-btn" id="btn-close-add">✕</button></div>';
+      html += '    <div class="sheet-head"><span class="sheet-title">' + (editingTx?'Modifier l\'écriture':'Nouvelle écriture') + '</span><button class="close-btn" id="btn-close-add">✕</button></div>';
       html += '    <div class="type-toggle">';
       html += '      <button class="type-btn ' + (state.formType==='expense'?'expense-active':'') + '" data-type="expense">Dépense</button>';
       html += '      <button class="type-btn ' + (state.formType==='income'?'income-active':'') + '" data-type="income">Revenu</button>';
       html += '    </div>';
       html += '    <label class="field-label">Montant</label>';
-      html += '    <input class="amount-input" id="f-amount" type="number" inputmode="decimal" placeholder="0">';
+      html += '    <input class="amount-input" id="f-amount" type="number" inputmode="decimal" placeholder="0" value="' + (editingTx ? editingTx.amount : '') + '">';
       html += '    <label class="field-label">Catégorie</label>';
       html += '    <div class="chips" id="chips">';
       cats.forEach(function(c){
@@ -574,10 +577,13 @@
       });
       html += '    </div>';
       html += '    <label class="field-label">Note (optionnel)</label>';
-      html += '    <input class="text-input" id="f-note" placeholder="Ex: courses au marché">';
+      html += '    <input class="text-input" id="f-note" placeholder="Ex: courses au marché" value="' + (editingTx ? esc(editingTx.note || '') : '') + '">';
       html += '    <label class="field-label">Date</label>';
-      html += '    <input class="text-input" id="f-date" type="date" value="' + new Date().toISOString().slice(0,10) + '">';
-      html += '    <button class="save-btn" id="btn-save">Enregistrer</button>';
+      html += '    <input class="text-input" id="f-date" type="date" value="' + (editingTx ? editingTx.date : new Date().toISOString().slice(0,10)) + '">';
+      html += '    <button class="save-btn" id="btn-save">' + (editingTx?'Mettre à jour':'Enregistrer') + '</button>';
+      if(editingTx){
+        html += '    <button class="save-btn" id="btn-delete-from-edit" style="background:transparent;color:var(--red);border:1px solid var(--red);margin-top:10px">Supprimer cette écriture</button>';
+      }
       html += '  </div>';
       html += '</div>';
     }
@@ -614,20 +620,24 @@
       var txPartner = state.partners.find(function(p){ return p.id === state.selectedPartnerId; });
       var txDir = partnerDirection(txPartner ? txPartner.type : null);
       var txReceivedLabel = txDir === 'we_owe' ? 'Payé' : 'Reçu';
+      var editingBizTx = state.editingBizTxId ? state.bizTx.find(function(x){ return x.id === state.editingBizTxId; }) : null;
       html += '<div class="overlay" id="overlay-add-biztx">';
       html += '  <div class="sheet">';
-      html += '    <div class="sheet-head"><span class="sheet-title">Nouveau mouvement</span><button class="close-btn" id="btn-close-add-biztx">✕</button></div>';
+      html += '    <div class="sheet-head"><span class="sheet-title">' + (editingBizTx?'Modifier le mouvement':'Nouveau mouvement') + '</span><button class="close-btn" id="btn-close-add-biztx">✕</button></div>';
       html += '    <div class="type-toggle">';
       html += '      <button class="type-btn ' + (state.bizFormType==='received'?'income-active':'') + '" data-biztype="received">' + txReceivedLabel + '</button>';
       html += '      <button class="type-btn ' + (state.bizFormType==='owed'?'owed-active':'') + '" data-biztype="owed">Dû</button>';
       html += '    </div>';
       html += '    <label class="field-label">Montant</label>';
-      html += '    <input class="amount-input" id="f-biztx-amount" type="number" inputmode="decimal" placeholder="0">';
+      html += '    <input class="amount-input" id="f-biztx-amount" type="number" inputmode="decimal" placeholder="0" value="' + (editingBizTx ? editingBizTx.amount : '') + '">';
       html += '    <label class="field-label">Note (optionnel)</label>';
-      html += '    <input class="text-input" id="f-biztx-note" placeholder="Ex: acompte">';
+      html += '    <input class="text-input" id="f-biztx-note" placeholder="Ex: acompte" value="' + (editingBizTx ? esc(editingBizTx.note || '') : '') + '">';
       html += '    <label class="field-label">Date</label>';
-      html += '    <input class="text-input" id="f-biztx-date" type="date" value="' + new Date().toISOString().slice(0,10) + '">';
-      html += '    <button class="save-btn" id="btn-save-biztx">Enregistrer</button>';
+      html += '    <input class="text-input" id="f-biztx-date" type="date" value="' + (editingBizTx ? editingBizTx.date : new Date().toISOString().slice(0,10)) + '">';
+      html += '    <button class="save-btn" id="btn-save-biztx">' + (editingBizTx?'Mettre à jour':'Enregistrer') + '</button>';
+      if(editingBizTx){
+        html += '    <button class="save-btn" id="btn-delete-biztx-from-edit" style="background:transparent;color:var(--red);border:1px solid var(--red);margin-top:10px">Supprimer ce mouvement</button>';
+      }
       html += '  </div>';
       html += '</div>';
     }
@@ -681,14 +691,14 @@
       if(state.tab === 'business'){
         if(state.bizView === 'list'){ state.showAddBusiness = true; render(); return; }
         if(state.bizView === 'detail'){ state.showAddPartner = true; state.formPartnerType = PARTNER_TYPES[0][0]; render(); return; }
-        if(state.bizView === 'partner'){ state.showAddBizTx = true; state.bizFormType = 'received'; render(); return; }
+        if(state.bizView === 'partner'){ state.showAddBizTx = true; state.editingBizTxId = null; state.bizFormType = 'received'; render(); return; }
       }
-      state.showAdd = true; state.formType = 'expense'; state.formCategory = EXPENSE_CATS[0][0]; render();
+      state.showAdd = true; state.editingTxId = null; state.formType = 'expense'; state.formCategory = EXPENSE_CATS[0][0]; render();
     };
     if(byId('btn-settings')) byId('btn-settings').onclick = function(){ state.showSettings = true; render(); };
-    if(byId('btn-close-add')) byId('btn-close-add').onclick = function(){ state.showAdd = false; render(); };
+    if(byId('btn-close-add')) byId('btn-close-add').onclick = function(){ state.showAdd = false; state.editingTxId = null; render(); };
     if(byId('overlay-add')) byId('overlay-add').addEventListener('click', function(e){
-      if(e.target.id === 'overlay-add'){ state.showAdd = false; render(); }
+      if(e.target.id === 'overlay-add'){ state.showAdd = false; state.editingTxId = null; render(); }
     });
     if(byId('btn-close-settings')) byId('btn-close-settings').onclick = function(){ state.showSettings = false; render(); };
     if(byId('overlay-settings')) byId('overlay-settings').addEventListener('click', function(e){
@@ -723,10 +733,24 @@
     });
 
     document.querySelectorAll('[data-del]').forEach(function(b){
-      b.onclick = function(){
+      b.onclick = function(e){
+        e.stopPropagation();
         var id = b.getAttribute('data-del');
         state.transactions = state.transactions.filter(function(t){ return t.id !== id; });
         save(); render();
+      };
+    });
+
+    document.querySelectorAll('[data-edit-tx]').forEach(function(el){
+      el.onclick = function(){
+        var id = el.getAttribute('data-edit-tx');
+        var t = state.transactions.find(function(x){ return x.id === id; });
+        if(!t) return;
+        state.editingTxId = id;
+        state.formType = t.type;
+        state.formCategory = t.category;
+        state.showAdd = true;
+        render();
       };
     });
 
@@ -739,10 +763,27 @@
       if(!amount || amount <= 0){ byId('f-amount').focus(); return; }
       var note = byId('f-note').value.trim();
       var date = byId('f-date').value || new Date().toISOString().slice(0,10);
-      state.transactions.unshift({
-        id: uid(), type: state.formType, amount: amount,
-        category: state.formCategory, note: note, date: date
-      });
+      if(state.editingTxId){
+        var t = state.transactions.find(function(x){ return x.id === state.editingTxId; });
+        if(t){
+          t.type = state.formType; t.amount = amount;
+          t.category = state.formCategory; t.note = note; t.date = date;
+        }
+        state.editingTxId = null;
+      } else {
+        state.transactions.unshift({
+          id: uid(), type: state.formType, amount: amount,
+          category: state.formCategory, note: note, date: date
+        });
+      }
+      save();
+      state.showAdd = false;
+      render();
+    };
+    if(byId('btn-delete-from-edit')) byId('btn-delete-from-edit').onclick = function(){
+      if(!state.editingTxId) return;
+      state.transactions = state.transactions.filter(function(t){ return t.id !== state.editingTxId; });
+      state.editingTxId = null;
       save();
       state.showAdd = false;
       render();
@@ -782,7 +823,8 @@
       };
     });
     document.querySelectorAll('[data-settle-biztx]').forEach(function(b){
-      b.onclick = function(){
+      b.onclick = function(e){
+        e.stopPropagation();
         var id = b.getAttribute('data-settle-biztx');
         var original = state.bizTx.find(function(t){ return t.id === id; });
         if(!original || original.settledAt) return;
@@ -797,10 +839,22 @@
       };
     });
     document.querySelectorAll('[data-del-biztx]').forEach(function(b){
-      b.onclick = function(){
+      b.onclick = function(e){
+        e.stopPropagation();
         var id = b.getAttribute('data-del-biztx');
         state.bizTx = state.bizTx.filter(function(t){ return t.id !== id; });
         saveBizTx(); render();
+      };
+    });
+    document.querySelectorAll('[data-edit-biztx]').forEach(function(el){
+      el.onclick = function(){
+        var id = el.getAttribute('data-edit-biztx');
+        var t = state.bizTx.find(function(x){ return x.id === id; });
+        if(!t) return;
+        state.editingBizTxId = id;
+        state.bizFormType = t.type;
+        state.showAddBizTx = true;
+        render();
       };
     });
 
@@ -849,16 +903,30 @@
         setTimeout(function(){ var f = document.getElementById('f-biztx-amount'); if(f) f.focus(); }, 0);
       };
     });
-    if(byId('btn-close-add-biztx')) byId('btn-close-add-biztx').onclick = function(){ state.showAddBizTx = false; render(); };
+    if(byId('btn-close-add-biztx')) byId('btn-close-add-biztx').onclick = function(){ state.showAddBizTx = false; state.editingBizTxId = null; render(); };
     if(byId('overlay-add-biztx')) byId('overlay-add-biztx').addEventListener('click', function(e){
-      if(e.target.id === 'overlay-add-biztx'){ state.showAddBizTx = false; render(); }
+      if(e.target.id === 'overlay-add-biztx'){ state.showAddBizTx = false; state.editingBizTxId = null; render(); }
     });
     if(byId('btn-save-biztx')) byId('btn-save-biztx').onclick = function(){
       var amount = parseFloat(byId('f-biztx-amount').value);
       if(!amount || amount <= 0){ byId('f-biztx-amount').focus(); return; }
       var note = byId('f-biztx-note').value.trim();
       var date = byId('f-biztx-date').value || new Date().toISOString().slice(0,10);
-      state.bizTx.unshift({ id: uid(), partnerId: state.selectedPartnerId, type: state.bizFormType, amount: amount, note: note, date: date });
+      if(state.editingBizTxId){
+        var t = state.bizTx.find(function(x){ return x.id === state.editingBizTxId; });
+        if(t){ t.type = state.bizFormType; t.amount = amount; t.note = note; t.date = date; }
+        state.editingBizTxId = null;
+      } else {
+        state.bizTx.unshift({ id: uid(), partnerId: state.selectedPartnerId, type: state.bizFormType, amount: amount, note: note, date: date });
+      }
+      saveBizTx();
+      state.showAddBizTx = false;
+      render();
+    };
+    if(byId('btn-delete-biztx-from-edit')) byId('btn-delete-biztx-from-edit').onclick = function(){
+      if(!state.editingBizTxId) return;
+      state.bizTx = state.bizTx.filter(function(t){ return t.id !== state.editingBizTxId; });
+      state.editingBizTxId = null;
       saveBizTx();
       state.showAddBizTx = false;
       render();
