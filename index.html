@@ -106,6 +106,12 @@
   .sync-code-label{ font-size:12px; color:var(--ink-2); margin-bottom:4px; }
   .sync-code{ font-family:"Courier New", monospace; font-size:15px; font-weight:700; word-break:break-all; background:var(--card); border-radius:10px; padding:10px 12px; }
   .sync-hint{ font-size:12px; color:var(--ink-2); line-height:1.5; margin-top:8px; }
+
+  .attach-box{ display:flex; align-items:center; gap:10px; background:#f5f2e9; border-radius:12px; padding:10px 12px; margin-bottom:18px; }
+  .attach-name{ flex:1; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .attach-link{ background:none; border:none; color:var(--ink); font-size:12px; font-weight:600; text-decoration:underline; cursor:pointer; padding:2px; }
+  .attach-link.attach-remove{ color:var(--red); }
+  .attach-indicator{ background:none; border:none; font-size:14px; cursor:pointer; padding:2px 4px; }
 </style>
 </head>
 <body>
@@ -157,6 +163,7 @@
     showAddBizTx: false,
     bizFormType: 'received',
     formPartnerType: PARTNER_TYPES[0][0],
+    pendingAttachment: null,
 
     syncCode: localStorage.getItem(SYNC_CODE_KEY) || '',
     syncUpdatedAt: parseInt(localStorage.getItem(SYNC_META_KEY) || '0', 10),
@@ -297,6 +304,86 @@
   function syncDisable(){
     state.syncCode = '';
     localStorage.removeItem(SYNC_CODE_KEY);
+  }
+
+  // ---- Pièces jointes (stockées localement, IndexedDB — pas de synchro du fichier) ----
+  var ATTACH_DB_NAME = 'khata_attachments_v1';
+  var ATTACH_STORE = 'files';
+  function openAttachDB(){
+    return new Promise(function(resolve, reject){
+      var req = indexedDB.open(ATTACH_DB_NAME, 1);
+      req.onupgradeneeded = function(){ req.result.createObjectStore(ATTACH_STORE, { keyPath: 'id' }); };
+      req.onsuccess = function(){ resolve(req.result); };
+      req.onerror = function(){ reject(req.error); };
+    });
+  }
+  function saveAttachment(id, blob, name, mime){
+    return openAttachDB().then(function(db){
+      return new Promise(function(resolve, reject){
+        var tx = db.transaction(ATTACH_STORE, 'readwrite');
+        tx.objectStore(ATTACH_STORE).put({ id: id, blob: blob, name: name, mime: mime, savedAt: Date.now() });
+        tx.oncomplete = function(){ resolve(); };
+        tx.onerror = function(){ reject(tx.error); };
+      });
+    });
+  }
+  function getAttachment(id){
+    return openAttachDB().then(function(db){
+      return new Promise(function(resolve, reject){
+        var tx = db.transaction(ATTACH_STORE, 'readonly');
+        var req = tx.objectStore(ATTACH_STORE).get(id);
+        req.onsuccess = function(){ resolve(req.result || null); };
+        req.onerror = function(){ reject(req.error); };
+      });
+    });
+  }
+  function deleteAttachment(id){
+    return openAttachDB().then(function(db){
+      return new Promise(function(resolve, reject){
+        var tx = db.transaction(ATTACH_STORE, 'readwrite');
+        tx.objectStore(ATTACH_STORE).delete(id);
+        tx.oncomplete = function(){ resolve(); };
+        tx.onerror = function(){ reject(tx.error); };
+      });
+    });
+  }
+  function compressImage(file){
+    return new Promise(function(resolve){
+      if(file.type !== 'image/jpeg' && file.type !== 'image/png' && file.type !== 'image/webp'){ resolve(file); return; }
+      var img = new Image();
+      var url = URL.createObjectURL(file);
+      img.onload = function(){
+        var maxDim = 1600;
+        var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(function(blob){
+          URL.revokeObjectURL(url);
+          resolve(blob || file);
+        }, 'image/jpeg', 0.82);
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  function handleAttachmentChange(file){
+    if(!file) return;
+    compressImage(file).then(function(blob){
+      var id = uid();
+      saveAttachment(id, blob, file.name, file.type).then(function(){
+        state.pendingAttachment = { id: id, name: file.name, mime: file.type };
+        render();
+      });
+    });
+  }
+  function viewAttachment(id){
+    getAttachment(id).then(function(rec){
+      if(!rec){ alert('Cette pièce jointe n\'est pas disponible sur cet appareil.'); return; }
+      var url = URL.createObjectURL(rec.blob);
+      window.open(url, '_blank');
+    });
   }
 
   // ---- Export / import (sauvegarde locale) ----
@@ -533,6 +620,9 @@
               html += '  <div class="row-meta">' + dateStr + (settledStr ? ' · ✓ Réglé le ' + settledStr : '') + '</div></div>';
               html += '  <div class="row-right">';
               html += '    <span class="amount ' + (t.type==='received'?'income':'owed') + '">' + fmt(t.amount) + '</span>';
+              if(t.attachmentId){
+                html += '    <button class="attach-indicator" data-view-attach="' + t.attachmentId + '" title="Voir la pièce jointe">📎</button>';
+              }
               if(t.type==='owed' && !t.settledAt){
                 html += '    <button class="del-btn settle-btn" data-settle-biztx="' + t.id + '" title="Marquer comme payé">✓</button>';
               }
@@ -674,6 +764,15 @@
       html += '    <input class="text-input" id="f-biztx-note" placeholder="Ex: acompte" value="' + (editingBizTx ? esc(editingBizTx.note || '') : '') + '">';
       html += '    <label class="field-label">Date</label>';
       html += '    <input class="text-input" id="f-biztx-date" type="date" value="' + (editingBizTx ? editingBizTx.date : new Date().toISOString().slice(0,10)) + '">';
+      html += '    <label class="field-label">Justificatif (photo/PDF, optionnel)</label>';
+      if(state.pendingAttachment){
+        html += '    <div class="attach-box"><span class="attach-name">📎 ' + esc(state.pendingAttachment.name) + '</span>';
+        html += '      <button type="button" class="attach-link" id="btn-attach-view">Voir</button>';
+        html += '      <button type="button" class="attach-link attach-remove" id="btn-attach-remove">Retirer</button></div>';
+      } else {
+        html += '    <label class="save-btn" for="f-biztx-attach" style="display:block;box-sizing:border-box;text-align:center;background:transparent;color:var(--ink);border:1px solid var(--line);cursor:pointer;margin-bottom:18px">Ajouter une photo/PDF</label>';
+      }
+      html += '    <input type="file" id="f-biztx-attach" accept="image/*,application/pdf" style="display:none">';
       html += '    <button class="save-btn" id="btn-save-biztx">' + (editingBizTx?'Mettre à jour':'Enregistrer') + '</button>';
       if(editingBizTx){
         html += '    <button class="save-btn" id="btn-delete-biztx-from-edit" style="background:transparent;color:var(--red);border:1px solid var(--red);margin-top:10px">Supprimer ce mouvement</button>';
@@ -740,7 +839,7 @@
       if(state.tab === 'business'){
         if(state.bizView === 'list'){ state.showAddBusiness = true; render(); return; }
         if(state.bizView === 'detail'){ state.showAddPartner = true; state.formPartnerType = PARTNER_TYPES[0][0]; render(); return; }
-        if(state.bizView === 'partner'){ state.showAddBizTx = true; state.editingBizTxId = null; state.bizFormType = 'received'; render(); return; }
+        if(state.bizView === 'partner'){ state.showAddBizTx = true; state.editingBizTxId = null; state.pendingAttachment = null; state.bizFormType = 'received'; render(); return; }
       }
       state.showAdd = true; state.editingTxId = null; state.formType = 'expense'; state.formCategory = EXPENSE_CATS[0][0]; render();
     };
@@ -902,10 +1001,29 @@
         if(!t) return;
         state.editingBizTxId = id;
         state.bizFormType = t.type;
+        state.pendingAttachment = t.attachmentId ? { id: t.attachmentId, name: t.attachmentName || 'Pièce jointe' } : null;
         state.showAddBizTx = true;
         render();
       };
     });
+    document.querySelectorAll('[data-view-attach]').forEach(function(b){
+      b.onclick = function(e){
+        e.stopPropagation();
+        viewAttachment(b.getAttribute('data-view-attach'));
+      };
+    });
+    if(byId('f-biztx-attach')) byId('f-biztx-attach').onchange = function(e){
+      var file = e.target.files && e.target.files[0];
+      if(file) handleAttachmentChange(file);
+    };
+    if(byId('btn-attach-view')) byId('btn-attach-view').onclick = function(){
+      if(state.pendingAttachment) viewAttachment(state.pendingAttachment.id);
+    };
+    if(byId('btn-attach-remove')) byId('btn-attach-remove').onclick = function(){
+      if(state.pendingAttachment) deleteAttachment(state.pendingAttachment.id);
+      state.pendingAttachment = null;
+      render();
+    };
 
     if(byId('btn-close-add-biz')) byId('btn-close-add-biz').onclick = function(){ state.showAddBusiness = false; render(); };
     if(byId('overlay-add-biz')) byId('overlay-add-biz').addEventListener('click', function(e){
@@ -952,22 +1070,25 @@
         setTimeout(function(){ var f = document.getElementById('f-biztx-amount'); if(f) f.focus(); }, 0);
       };
     });
-    if(byId('btn-close-add-biztx')) byId('btn-close-add-biztx').onclick = function(){ state.showAddBizTx = false; state.editingBizTxId = null; render(); };
+    if(byId('btn-close-add-biztx')) byId('btn-close-add-biztx').onclick = function(){ state.showAddBizTx = false; state.editingBizTxId = null; state.pendingAttachment = null; render(); };
     if(byId('overlay-add-biztx')) byId('overlay-add-biztx').addEventListener('click', function(e){
-      if(e.target.id === 'overlay-add-biztx'){ state.showAddBizTx = false; state.editingBizTxId = null; render(); }
+      if(e.target.id === 'overlay-add-biztx'){ state.showAddBizTx = false; state.editingBizTxId = null; state.pendingAttachment = null; render(); }
     });
     if(byId('btn-save-biztx')) byId('btn-save-biztx').onclick = function(){
       var amount = parseFloat(byId('f-biztx-amount').value);
       if(!amount || amount <= 0){ byId('f-biztx-amount').focus(); return; }
       var note = byId('f-biztx-note').value.trim();
       var date = byId('f-biztx-date').value || new Date().toISOString().slice(0,10);
+      var attachmentId = state.pendingAttachment ? state.pendingAttachment.id : null;
+      var attachmentName = state.pendingAttachment ? state.pendingAttachment.name : null;
       if(state.editingBizTxId){
         var t = state.bizTx.find(function(x){ return x.id === state.editingBizTxId; });
-        if(t){ t.type = state.bizFormType; t.amount = amount; t.note = note; t.date = date; }
+        if(t){ t.type = state.bizFormType; t.amount = amount; t.note = note; t.date = date; t.attachmentId = attachmentId; t.attachmentName = attachmentName; }
         state.editingBizTxId = null;
       } else {
-        state.bizTx.unshift({ id: uid(), partnerId: state.selectedPartnerId, type: state.bizFormType, amount: amount, note: note, date: date });
+        state.bizTx.unshift({ id: uid(), partnerId: state.selectedPartnerId, type: state.bizFormType, amount: amount, note: note, date: date, attachmentId: attachmentId, attachmentName: attachmentName });
       }
+      state.pendingAttachment = null;
       saveBizTx();
       state.showAddBizTx = false;
       render();
