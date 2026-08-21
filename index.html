@@ -164,6 +164,8 @@
     bizFormType: 'received',
     formPartnerType: PARTNER_TYPES[0][0],
     pendingAttachment: null,
+    showSubSheet: false,
+    subFormFrequency: 'monthly',
 
     syncCode: localStorage.getItem(SYNC_CODE_KEY) || '',
     syncUpdatedAt: parseInt(localStorage.getItem(SYNC_META_KEY) || '0', 10),
@@ -248,7 +250,7 @@
     localStorage.setItem(SYNC_META_KEY, String(state.syncUpdatedAt));
   }
   function anySheetOpen(){
-    return state.showAdd || state.showAddBusiness || state.showAddPartner || state.showAddBizTx || state.showSettings;
+    return state.showAdd || state.showAddBusiness || state.showAddPartner || state.showAddBizTx || state.showSettings || state.showSubSheet;
   }
   var pushTimer = null;
   function schedulePush(){
@@ -304,6 +306,34 @@
   function syncDisable(){
     state.syncCode = '';
     localStorage.removeItem(SYNC_CODE_KEY);
+  }
+
+  // ---- Abonnements récurrents (facturation périodique d'un partenaire) ----
+  function frequencyLabel(freq){ return freq === 'weekly' ? 'Hebdomadaire' : 'Mensuelle'; }
+  function advanceDate(dateStr, freq){
+    var d = new Date(dateStr + 'T00:00:00');
+    if(freq === 'weekly') d.setDate(d.getDate() + 7);
+    else d.setMonth(d.getMonth() + 1);
+    return d.toISOString().slice(0,10);
+  }
+  function generateDueSubscriptions(){
+    var today = new Date().toISOString().slice(0,10);
+    var changed = false;
+    state.partners.forEach(function(p){
+      if(!p.subscriptionAmount || !p.subscriptionFrequency || !p.subscriptionNextDue) return;
+      var guard = 0;
+      while(p.subscriptionNextDue <= today && guard < 104){
+        state.bizTx.unshift({
+          id: uid(), partnerId: p.id, type: 'owed',
+          amount: p.subscriptionAmount, date: p.subscriptionNextDue,
+          note: 'Abonnement', subscriptionGenerated: true
+        });
+        p.subscriptionNextDue = advanceDate(p.subscriptionNextDue, p.subscriptionFrequency);
+        changed = true;
+        guard++;
+      }
+    });
+    if(changed){ savePartners(); saveBizTx(); }
   }
 
   // ---- Pièces jointes (stockées localement, IndexedDB — pas de synchro du fichier) ----
@@ -606,6 +636,19 @@
           html += '  <div class="stat-card"><div class="stat-label" style="color:var(--gold)">↓ ' + owedLabel + '</div><div class="stat-value">' + fmt(pt.owed) + ' ' + esc(state.currency) + '</div></div>';
           html += '</div>';
           html += '<div class="solde-card ' + (pt.net>0?'neg':(pt.net<0?'pos':'')) + '">' + soldeLabel(pt.net, pDir) + '</div>';
+
+          if(partner.subscriptionAmount){
+            var nextDueStr = new Date(partner.subscriptionNextDue + 'T00:00:00').toLocaleDateString('fr-FR', { day:'2-digit', month:'long', year:'numeric' });
+            html += '<div class="sync-box">';
+            html += '  <div class="sync-status">🔁 Abonnement ' + frequencyLabel(partner.subscriptionFrequency).toLowerCase() + ' — ' + fmt(partner.subscriptionAmount) + ' ' + esc(state.currency) + '</div>';
+            html += '  <div class="sync-hint">Prochaine échéance générée automatiquement le ' + nextDueStr + '.</div>';
+            html += '  <button class="save-btn" id="btn-sub-edit" style="margin-top:10px">Modifier l\'abonnement</button>';
+            html += '  <button class="save-btn" id="btn-sub-remove" style="background:transparent;color:var(--red);border:1px solid var(--red);margin-top:10px">Désactiver l\'abonnement</button>';
+            html += '</div>';
+          } else {
+            html += '<button class="save-btn" id="btn-sub-add" style="background:transparent;color:var(--ink);border:1px solid var(--line);margin-bottom:16px">+ Configurer un abonnement récurrent</button>';
+          }
+
           var txs = partnerTxList(partner.id);
           if(txs.length === 0){
             html += '<div class="empty">Aucun mouvement pour l\'instant.<br>Touche + pour en ajouter un.</div>';
@@ -781,6 +824,26 @@
       html += '</div>';
     }
 
+    if(state.showSubSheet){
+      var subPartner = state.partners.find(function(p){ return p.id === state.selectedPartnerId; });
+      html += '<div class="overlay" id="overlay-sub">';
+      html += '  <div class="sheet">';
+      html += '    <div class="sheet-head"><span class="sheet-title">Abonnement récurrent</span><button class="close-btn" id="btn-close-sub">✕</button></div>';
+      html += '    <label class="field-label">Montant à chaque échéance</label>';
+      html += '    <input class="amount-input" id="f-sub-amount" type="number" inputmode="decimal" placeholder="0" value="' + (subPartner && subPartner.subscriptionAmount ? subPartner.subscriptionAmount : '') + '">';
+      html += '    <label class="field-label">Fréquence</label>';
+      html += '    <div class="chips">';
+      html += '      <button class="chip ' + (state.subFormFrequency==='weekly'?'selected':'') + '" data-subfreq="weekly">Hebdomadaire</button>';
+      html += '      <button class="chip ' + (state.subFormFrequency==='monthly'?'selected':'') + '" data-subfreq="monthly">Mensuelle</button>';
+      html += '    </div>';
+      html += '    <label class="field-label">Prochaine échéance</label>';
+      html += '    <input class="text-input" id="f-sub-date" type="date" value="' + (subPartner && subPartner.subscriptionNextDue ? subPartner.subscriptionNextDue : new Date().toISOString().slice(0,10)) + '">';
+      html += '    <div class="sync-hint" style="margin:0 0 18px">L\'échéance sera ajoutée automatiquement en "Dû" à chaque ouverture de l\'app après cette date, puis reportée à la période suivante.</div>';
+      html += '    <button class="save-btn" id="btn-save-sub">Enregistrer</button>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
     if(state.showSettings){
       html += '<div class="overlay" id="overlay-settings">';
       html += '  <div class="sheet">';
@@ -945,6 +1008,47 @@
     });
     if(byId('btn-back-biz')) byId('btn-back-biz').onclick = function(){ state.bizView = 'list'; state.selectedBusinessId = null; render(); };
     if(byId('btn-back-partner')) byId('btn-back-partner').onclick = function(){ state.bizView = 'detail'; state.selectedPartnerId = null; render(); };
+
+    if(byId('btn-sub-add')) byId('btn-sub-add').onclick = function(){ state.subFormFrequency = 'monthly'; state.showSubSheet = true; render(); };
+    if(byId('btn-sub-edit')) byId('btn-sub-edit').onclick = function(){
+      var p = state.partners.find(function(x){ return x.id === state.selectedPartnerId; });
+      state.subFormFrequency = (p && p.subscriptionFrequency) || 'monthly';
+      state.showSubSheet = true;
+      render();
+    };
+    if(byId('btn-sub-remove')) byId('btn-sub-remove').onclick = function(){
+      if(!confirm('Désactiver cet abonnement ? Les échéances déjà générées restent dans l\'historique.')) return;
+      var p = state.partners.find(function(x){ return x.id === state.selectedPartnerId; });
+      if(p){ p.subscriptionAmount = null; p.subscriptionFrequency = null; p.subscriptionNextDue = null; }
+      savePartners();
+      render();
+    };
+    if(byId('btn-close-sub')) byId('btn-close-sub').onclick = function(){ state.showSubSheet = false; render(); };
+    if(byId('overlay-sub')) byId('overlay-sub').addEventListener('click', function(e){
+      if(e.target.id === 'overlay-sub'){ state.showSubSheet = false; render(); }
+    });
+    document.querySelectorAll('[data-subfreq]').forEach(function(b){
+      b.onclick = function(){
+        var amt = byId('f-sub-amount') ? byId('f-sub-amount').value : '';
+        state.subFormFrequency = b.getAttribute('data-subfreq');
+        render();
+        if(byId('f-sub-amount')) byId('f-sub-amount').value = amt;
+      };
+    });
+    if(byId('btn-save-sub')) byId('btn-save-sub').onclick = function(){
+      var amount = parseFloat(byId('f-sub-amount').value);
+      if(!amount || amount <= 0){ byId('f-sub-amount').focus(); return; }
+      var date = byId('f-sub-date').value || new Date().toISOString().slice(0,10);
+      var p = state.partners.find(function(x){ return x.id === state.selectedPartnerId; });
+      if(p){
+        p.subscriptionAmount = amount;
+        p.subscriptionFrequency = state.subFormFrequency;
+        p.subscriptionNextDue = date;
+      }
+      savePartners();
+      state.showSubSheet = false;
+      render();
+    };
 
     document.querySelectorAll('[data-del-biz]').forEach(function(b){
       b.onclick = function(){
@@ -1132,12 +1236,17 @@
     };
   }
 
+  generateDueSubscriptions();
   render();
 
   if(state.syncCode){ syncPull(); }
   setInterval(function(){ syncPull(); }, 20000);
   document.addEventListener('visibilitychange', function(){
-    if(document.visibilityState === 'visible') syncPull();
+    if(document.visibilityState === 'visible'){
+      generateDueSubscriptions();
+      if(!anySheetOpen()) render();
+      syncPull();
+    }
   });
 })();
 </script>
