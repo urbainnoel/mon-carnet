@@ -93,30 +93,58 @@ développeur — garder les explications et les prochaines étapes simples.
   - Chaque mouvement (reçu/dû) est horodaté et supprimable individuellement
     (historique par partenaire), pas juste un solde brut.
   - Partenaires groupés par type dans la vue détail d'un business.
+  - Un mouvement "Dû" peut être marqué comme payé (bouton ✓) au lieu
+    d'être supprimé : ça enregistre automatiquement le paiement
+    correspondant et garde l'entrée d'origine visible avec sa date de
+    règlement (historique conservé, rien n'est effacé).
+  - Justificatif (photo/PDF) attachable à un mouvement business, stocké
+    localement via IndexedDB (`saveAttachment`/`getAttachment` dans
+    `index.html`) — pas de synchro du fichier lui-même (voir "Pièces
+    jointes" ci-dessous), seuls l'id et le nom du fichier sont synchronisés.
+  - Abonnements récurrents par partenaire (montant + fréquence
+    hebdo/mensuelle + prochaine échéance) : `generateDueSubscriptions()`
+    tourne au chargement et au retour au premier plan, génère les
+    échéances en retard en mouvements "Dû", et avance la prochaine date.
 - Synchronisation optionnelle entre appareils (voir section dédiée
   ci-dessus) via Firebase/Firestore, activable depuis Réglages.
+- Édition de n'importe quelle écriture (Registre) ou mouvement business
+  existant : toucher la ligne ouvre le formulaire pré-rempli
+  (`editingTxId` / `editingBizTxId`), avec un bouton de suppression dans
+  le formulaire lui-même. La suppression directe via 🗑 sur la ligne
+  reste aussi disponible.
+- Export/Import de sauvegarde (Réglages → Sauvegarde) : fichier `.json`
+  téléchargeable avec toutes les données, indépendant du code de
+  synchro — utile si le téléphone est perdu ou le code oublié.
+
+## Pièces jointes
+
+- Stockage 100% local (IndexedDB, base `khata_attachments_v1`), **pas
+  synchronisé entre appareils** : Firebase Storage a été écarté parce
+  qu'il exige le plan payant "Blaze" (carte bancaire), refusé par
+  l'utilisateur. Une pièce jointe ajoutée sur un appareil n'est donc
+  visible que sur cet appareil — l'autre appareil voit juste le nom du
+  fichier (synchronisé via Firestore comme le reste) avec un message
+  "non disponible sur cet appareil" si on essaie de l'ouvrir.
+  - Si l'utilisateur active un jour le plan Blaze, on pourra basculer sur
+    Firebase Storage pour une vraie synchro des fichiers.
+- Les images sont compressées côté client avant stockage (max 1600px de
+  côté, JPEG qualité 0.82) via `compressImage()` — les PDF sont stockés
+  tels quels.
 
 ## Pistes d'amélioration possibles (à discuter avec l'utilisateur, pas à
 faire d'office)
 
-- Édition d'une écriture existante (pour l'instant seule la suppression
-  existe)
-- Export des données (CSV) pour sauvegarde/partage
+- Export des données en CSV (en plus du JSON déjà disponible), pour
+  ouvrir dans Excel/Sheets
 - Catégories personnalisées (au-delà de la liste prédéfinie)
 - Graphique d'évolution du solde dans le temps
 - Filtrage/recherche dans le registre
 - Mode sombre
-- Pièces jointes (justificatif photo/PDF d'une facture) sur un mouvement
-  business — demandé par l'utilisateur, volontairement mis de côté le
-  temps de finaliser les types de partenaires et la synchro
-- Abonnements récurrents pour les clients (facturation périodique
-  hebdo/mensuelle) — demandé par l'utilisateur, explicitement repoussé à
-  une prochaine session. Contrainte actée avec lui : comme l'app n'a pas
-  de serveur, la génération des échéances en retard ne peut se faire qu'à
-  l'ouverture de l'app, jamais en tâche de fond.
 - Cache hors-ligne "dur" (service worker) pour garantir l'ouverture de
   l'app même sans avoir jamais eu de réseau — évoqué avec l'utilisateur,
-  pas encore fait (la synchro Firestore a pris la priorité)
+  pas encore fait
+- Firebase Storage pour synchroniser réellement les pièces jointes entre
+  appareils, si l'utilisateur active un jour le plan payant Blaze
 
 ## Ton avec l'utilisateur
 
